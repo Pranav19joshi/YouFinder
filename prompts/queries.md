@@ -16,6 +16,8 @@ Make every phrase a different way in. Swapping a word for a synonym or changing 
 - the kind of video or compilation it could be reposted in
 - the place, object, game or event involved
 
+If some phrases were already searched, the video wasn't in those results. Take a clearly different angle, and use the newer answers.
+
 Stay close to what they told you:
 
 - Use the details they gave. If they say they aren't sure about one, leave it out of at least one phrase.

@@ -6,3 +6,6 @@ data/finder.db
 *.pdf
 uv.lock
 Plan Fixes.md
+data/models/
+results/
+.claude/

@@ -212,7 +212,7 @@ def test_odd_characters_are_safe(web, store):
 def test_phrases_are_reused_until_the_answers_change(monkeypatch, store):
     made = []
 
-    async def fake(provider, clue, answers, count):
+    async def fake(provider, clue, answers, count, used):
         made.append(answers)
         return [f"phrase {len(made)}"]
 

@@ -28,6 +28,7 @@ def strict_schema(node: Any) -> Any:
 
 class GroqProvider:
     name = "groq"
+    batch = 4  # items labelled in one call  # small, to fit the free tier's tokens a minute
 
     def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
         self._key = api_key or os.environ.get("GROQ_API_KEY", "").strip()

@@ -6,7 +6,7 @@ from dataclasses import astuple
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from finder.youtube import Video
+from finder.youtube import Channel, Video
 
 DATABASE = Path(__file__).resolve().parent.parent / "data" / "finder.db"
 KEEP_DAYS = 30  # YouTube's rule for saved data
@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS video_labels (
     video_id TEXT NOT NULL REFERENCES videos ON DELETE CASCADE,
     question_id TEXT NOT NULL, option TEXT NOT NULL, sureness TEXT NOT NULL,
     PRIMARY KEY (video_id, question_id, option)
+);
+CREATE TABLE IF NOT EXISTS labelled (
+    video_id TEXT PRIMARY KEY REFERENCES videos ON DELETE CASCADE, version TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS people (
     channel_id TEXT PRIMARY KEY, name TEXT NOT NULL, picture TEXT NOT NULL,
@@ -57,7 +60,7 @@ def tidy(text: str) -> str:
 
 class Store:
     def __init__(self, path: Path | str = DATABASE) -> None:
-        self._db = sqlite3.connect(path)
+        self._db = sqlite3.connect(path, check_same_thread=False)  # Streamlit changes threads
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(TABLES)
         self.delete_old()
@@ -121,6 +124,78 @@ class Store:
             self._db.executemany(
                 "INSERT OR IGNORE INTO videos VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                 [(*astuple(video), now) for video in videos],
+            )
+
+    def comments(self, video_id: str) -> list[str] | None:
+        """None when they haven't been fetched yet."""
+        row = self._db.execute("SELECT top_comments FROM videos WHERE id = ?", (video_id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] is not None else None
+
+    def save_comments(self, video_id: str, comments: list[str]) -> None:
+        with self._db:
+            self._db.execute(
+                "UPDATE videos SET top_comments = ? WHERE id = ?", (json.dumps(comments), video_id)
+            )
+
+    # Labels: {question id: [(option, sureness), ...]}
+
+    def labels(self, video_id: str, version: str) -> dict[str, list[tuple[str, str]]] | None:
+        """None when the video wasn't labelled with this version of the questions and prompt."""
+        if not self._db.execute(
+            "SELECT 1 FROM labelled WHERE video_id = ? AND version = ?", (video_id, version)
+        ).fetchone():
+            return None
+        labels = {}
+        for qid, option, sureness in self._db.execute(
+            "SELECT question_id, option, sureness FROM video_labels WHERE video_id = ?", (video_id,)
+        ):
+            labels.setdefault(qid, []).append((option, sureness))
+        return labels
+
+    def save_labels(self, video_id: str, labels: dict[str, list[tuple[str, str]]], version: str) -> None:
+        rows = [(video_id, qid, *label) for qid, some in labels.items() for label in some]
+        with self._db:
+            self._db.execute("DELETE FROM video_labels WHERE video_id = ?", (video_id,))
+            self._db.executemany("INSERT INTO video_labels VALUES (?, ?, ?, ?)", rows)
+            self._db.execute("INSERT OR REPLACE INTO labelled VALUES (?, ?)", (video_id, version))
+
+    # People
+
+    def channel(self, channel_id: str) -> Channel | None:
+        row = self._db.execute(
+            "SELECT channel_id, name, picture FROM people WHERE channel_id = ?", (channel_id,)
+        ).fetchone()
+        return Channel(*row) if row else None
+
+    def save_person(self, channel: Channel, labels: dict[str, list[tuple[str, str]]]) -> None:
+        rows = [(channel.id, qid, *label) for qid, some in labels.items() for label in some]
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO people VALUES (?, ?, ?, ?)",
+                (channel.id, channel.name, channel.picture, datetime.now(UTC).isoformat()),
+            )
+            self._db.execute("DELETE FROM people_labels WHERE channel_id = ?", (channel.id,))
+            self._db.executemany("INSERT INTO people_labels VALUES (?, ?, ?, ?)", rows)
+
+    def people(self) -> list[tuple[Channel, dict[str, list[tuple[str, str]]]]]:
+        """Everyone saved, with their labels."""
+        labels = {}
+        for channel_id, qid, option, sureness in self._db.execute("SELECT * FROM people_labels"):
+            labels.setdefault(channel_id, {}).setdefault(qid, []).append((option, sureness))
+        rows = self._db.execute("SELECT channel_id, name, picture FROM people").fetchall()
+        return [(Channel(*row), labels.get(row[0], {})) for row in rows]
+
+    # Finished games
+
+    def save_game(
+        self, clue: str, branch: str, answers: dict, shown: list[str], found: str | None,
+        rounds: int, questions: int,
+    ) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT INTO games (clue, branch, answers, videos_shown, video_found, rounds, questions)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (clue, branch, json.dumps(answers), json.dumps(shown), found, rounds, questions),
             )
 
     # Claude's search phrases

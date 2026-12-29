@@ -19,11 +19,11 @@ class Phrases(BaseModel):
     phrases: list[str]
 
 
-def check_phrases(phrases: list[str], count: int) -> None:
+def check_phrases(phrases: list[str], count: int, used: list[str] = ()) -> None:
     """Raises AnswerError, whose message goes back to the model for one retry."""
     if len(phrases) != count:
         raise AnswerError(f"Write exactly {count} phrases, not {len(phrases)}.")
-    seen = set()
+    seen = {frozenset(phrase.casefold().split()) for phrase in used}
     for phrase in phrases:
         if not phrase.strip():
             raise AnswerError("A phrase is empty.")
@@ -36,18 +36,24 @@ def check_phrases(phrases: list[str], count: int) -> None:
 
 
 async def make_phrases(
-    provider: LLMProvider, clue: str, answers: dict[str, str] | None = None, count: int = 4
+    provider: LLMProvider,
+    clue: str,
+    answers: dict[str, str] | None = None,
+    count: int = 4,
+    used: list[str] = (),
 ) -> list[str]:
-    """answers: {question text: the user's answer}, from earlier in the game."""
+    """answers: {question text: the user's answer}. used: phrases already searched in this game."""
     lines = [f"Number of phrases: {count}", f"Clue: {clue}"]
     if answers:
         lines += ["Answers so far:", *(f"- {q} {a}" for q, a in answers.items())]
+    if used:
+        lines += ["Already searched, and the video wasn't found:", *(f"- {p}" for p in used)]
     result = await ask(
         provider,
         load_prompt("queries"),
         "\n".join(lines),
         Phrases,
-        check=lambda answer: check_phrases(answer.phrases, count),
+        check=lambda answer: check_phrases(answer.phrases, count, used),
     )
     return [phrase.strip() for phrase in result.phrases]
 

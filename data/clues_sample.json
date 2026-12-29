@@ -1,0 +1,30 @@
+[
+  {
+    "clue": "kid at a fair being interviewed on the news and he keeps saying the same word",
+    "set": "practice",
+    "video_ids": ["rz5TGN7eUcM"],
+    "title_words": ["apparently", "kid"],
+    "answers": {"going_on": "Interview or podcast", "language": "English", "main_person": "Child", "mood": "Funny", "talking_to": "One person", "region": "US or Canada"}
+  },
+  {
+    "clue": "dog chasing deer across a park and the owner keeps shouting its name",
+    "set": "practice",
+    "video_ids": ["3GRSbr0EYYU"],
+    "title_words": ["fenton"],
+    "answers": {"language": "English", "main_person": "Animal", "place": "Nature", "filmed": "Handheld phone", "region": "UK or Ireland", "animal_vehicle": "Dog or cat", "mood": "Funny"}
+  },
+  {
+    "clue": "man doing a live tv interview from home and his kids walk into the room",
+    "set": "practice",
+    "video_ids": ["Mh4f9AYRCZY"],
+    "title_words": ["bbc", "interview"],
+    "answers": {"going_on": "Interview or podcast", "language": "English", "main_person": "Man", "place": "Another room at home", "others": "Family", "mood": "Funny"}
+  },
+  {
+    "clue": "little boy in the back of a car talking nonsense after having a tooth out",
+    "set": "practice",
+    "video_ids": ["txqiwrbYGrs"],
+    "title_words": ["david", "after", "dentist"],
+    "answers": {"language": "English", "main_person": "Child", "place": "In a vehicle", "did": "Said something funny or odd", "mood": "Funny", "filmed": "Handheld phone"}
+  }
+]

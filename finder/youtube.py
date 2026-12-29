@@ -43,6 +43,13 @@ class Video:
     thumbnail: str
 
 
+@dataclass
+class Channel:
+    id: str
+    name: str
+    picture: str
+
+
 def youtube_day(now: datetime | None = None) -> str:
     """The date in California, where YouTube resets its limits at midnight."""
     pacific = ZoneInfo("America/Los_Angeles")
@@ -56,6 +63,15 @@ def seconds(duration: str) -> int:
         return 0
     days, hours, minutes, secs = (int(part or 0) for part in match.groups())
     return ((days * 24 + hours) * 60 + minutes) * 60 + secs
+
+
+def load_picture(url: str) -> bytes | None:
+    """A channel's picture. YouTube often refuses to show these inside other web pages."""
+    try:
+        reply = requests.get(url, timeout=10)
+    except requests.RequestException:
+        return None
+    return reply.content if reply.ok else None
 
 
 class YouTube:
@@ -120,6 +136,22 @@ class YouTube:
             upload_date=about["publishedAt"][:10],
             thumbnail=picture.get("url", ""),
         )
+
+    def channel(self, handle: str = "", channel_id: str = "") -> Channel | None:
+        """A channel by its @handle or its id."""
+        which = {"id": channel_id} if channel_id else {"forHandle": handle}
+        items = self._get("channels", part="snippet", **which).get("items", [])
+        if not items:
+            return None
+        about = items[0]["snippet"]
+        picture = about.get("thumbnails", {}).get("medium", {}).get("url", "")
+        return Channel(items[0]["id"], about["title"], picture)
+
+    def search_channel(self, name: str) -> str | None:
+        """The id of the best matching channel. Uses one of the 100 searches a day."""
+        data = self._get("search", part="id", type="channel", q=name, maxResults=1)
+        items = data.get("items", [])
+        return items[0]["id"]["channelId"] if items else None
 
     def _comments(self, **params) -> list[dict]:
         try:

@@ -2,6 +2,7 @@
 
 scores: {item: chance it is the right one}. Always adds up to 1.
 labels: {item: (option, sureness)} for one question. A missing item is unknown.
+A label can also be {option: chance}, for facts the code works out itself.
 """
 
 import math
@@ -43,6 +44,8 @@ def chance(label, option, n, trust=1.0):
     The label's weight goes to its own option. The rest is shared equally by
     all n options, so a wrong answer lowers an item but never removes it.
     """
+    if isinstance(label, dict):
+        return label[option]
     labelled_option, sureness = label
     weight = SETTINGS["sureness"][sureness] * trust
     return (1 - weight) / n + (weight if option == labelled_option else 0)
@@ -66,14 +69,15 @@ def uncertainty(scores):
 def gain(scores, labels, options):
     """How much uncertainty a question should remove, averaged over its answers."""
     n = len(options)
-    expected = 0
+    expected = total = 0
     for option in options:
         likelihood = sum(
             score * chance(labels.get(item, UNKNOWN), option, n)
             for item, score in scores.items()
         )
         expected += likelihood * uncertainty(update(scores, labels, option, n))
-    return uncertainty(scores) - expected
+        total += likelihood  # 1, unless the label is a table of chances
+    return uncertainty(scores) - expected / total
 
 
 def best_question(scores, questions):
@@ -86,6 +90,20 @@ def best_question(scores, questions):
     gains = {qid: gain(scores, *question) for qid, question in questions.items()}
     best = max(gains, key=gains.get)
     return best, gains[best]
+
+
+def boost(scores, factors):
+    """Multiply some items' scores, then rescale."""
+    return rescale({item: s * factors.get(item, 1) for item, s in scores.items()})
+
+
+def change_trust(scores, labels, option, n, old, new):
+    """Redo one earlier update as if the answer had been trusted differently."""
+    return boost(scores, {
+        item: chance(labels.get(item, UNKNOWN), option, n, new)
+        / chance(labels.get(item, UNKNOWN), option, n, old)
+        for item in scores
+    })
 
 
 def remove_rejected(scores, rejected):
@@ -131,3 +149,48 @@ def next_step(scores, asked, best_gain, searched_this_round, settings=SETTINGS):
     ):
         return "show"
     return "ask"
+
+
+# Questions from questions.json, where an item can have several labels.
+# item_labels: {item: {question id: [(option, sureness), ...]}}
+
+# Someone who makes "a mix" may be remembered for any part of it, so these labels are weak evidence.
+CATCH_ALL = {
+    "A mix", "More than one", "More than one of these", "It varies", "It changed",
+    "Several places", "Mixed ages", "The whole time", "Both", "A bit of both",
+}
+
+
+def box_tables(question, item_labels):
+    """The question as a list of (labels, options), ready for gain().
+
+    "Pick any" gives one yes/no table for each box. Others give one table.
+    """
+    found = {item: labels.get(question.id, []) for item, labels in item_labels.items()}
+    if question.type != "pick any":
+        labels = {item: some[0] for item, some in found.items() if some}
+        weak = {item: (option, "low") for item, (option, _) in labels.items() if option in CATCH_ALL}
+        return [(labels | weak, question.options)]
+    return [
+        ({item: ("yes", dict(some)[box]) for item, some in found.items() if box in dict(some)}, ["yes", "no"])
+        for box in question.options
+    ]
+
+
+def best_box_question(scores, choices):
+    """Like best_question, for {id: box_tables(...)}. A question counts as its best box."""
+    best, best_gain = None, 0.0
+    for qid, tables in choices.items():
+        value = max(gain(scores, labels, options) for labels, options in tables)
+        if value > best_gain + 1e-9:
+            best, best_gain = qid, value
+    return best, best_gain
+
+
+def box_updates(question, item_labels, picks):
+    """The updates for an answer, as (labels, option, n). Empty boxes are ignored."""
+    picks = [pick for pick in picks if pick in question.options]
+    tables = box_tables(question, item_labels)
+    if question.type != "pick any":
+        return [(tables[0][0], pick, len(question.options)) for pick in picks[:1]]
+    return [(tables[question.options.index(pick)][0], "yes", 2) for pick in picks]

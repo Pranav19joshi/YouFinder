@@ -32,6 +32,7 @@ def clean_environment() -> dict[str, str]:
 
 class ClaudeProvider:
     name = "claude"
+    batch = 20  # items labelled in one call
 
     def __init__(self, model: str | None = None) -> None:
         self._program = find_claude()

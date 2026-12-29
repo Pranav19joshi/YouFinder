@@ -44,6 +44,7 @@ class CallError(Exception):
 class LLMProvider(Protocol):
     name: str
     model: str
+    batch: int  # items labelled in one call
     tokens: int  # used so far, for all calls
 
     async def run(self, prompt: str, text: str, schema: type[T]) -> T:

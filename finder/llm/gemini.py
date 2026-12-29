@@ -12,6 +12,7 @@ DEFAULT_MODEL = "gemini-helium"
 
 class GeminiProvider:
     name = "gemini"
+    batch = 20  # items labelled in one call
 
     def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
         key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()

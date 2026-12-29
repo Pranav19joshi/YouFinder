@@ -25,19 +25,33 @@ class Found:
     videos: list[Video]
     new_searches: int
     limit_reached: bool  # some phrases weren't searched
+    places: dict[str, int]  # {video id: its best place in the results, 0 is first}
 
 
 async def get_phrases(
-    store: Store, provider: LLMProvider, clue: str, answers: dict[str, str] | None = None, count: int = 4
+    store: Store,
+    provider: LLMProvider,
+    clue: str,
+    answers: dict[str, str] | None = None,
+    count: int = 4,
+    used: list[str] = (),
 ) -> list[str]:
     """Saved phrases when nothing has changed, because Claude words them differently each time."""
-    inputs = [load_prompt("queries"), tidy(clue), answers or {}, count]
+    inputs = [load_prompt("queries"), tidy(clue), answers or {}, count, list(used)]
     key = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
     phrases = store.phrases(key)
     if phrases is None:
-        phrases = await make_phrases(provider, clue, answers, count)
+        phrases = await make_phrases(provider, clue, answers, count, used)
         store.save_phrases(key, phrases)
     return phrases
+
+
+def spend_search(store: Store) -> None:
+    """Call this before a search, because a failed one can count too."""
+    day = youtube_day()
+    if store.searches_used(day) >= DAILY_SEARCHES:
+        raise LimitError(f"Today's {DAILY_SEARCHES} searches are used up. They reset at midnight in California.")
+    store.count_search(day)
 
 
 def search(store: Store, youtube: YouTube, phrase: str) -> tuple[list[str], bool]:
@@ -45,10 +59,7 @@ def search(store: Store, youtube: YouTube, phrase: str) -> tuple[list[str], bool
     saved = store.search(phrase)
     if saved is not None:
         return saved, False
-    day = youtube_day()
-    if store.searches_used(day) >= DAILY_SEARCHES:
-        raise LimitError(f"Today's {DAILY_SEARCHES} searches are used up. They reset at midnight in California.")
-    store.count_search(day)  # before the call, because a failed one can count too
+    spend_search(store)
     ids = youtube.search(phrase)
     store.save_search(phrase, ids)
     return ids, True
@@ -56,7 +67,7 @@ def search(store: Store, youtube: YouTube, phrase: str) -> tuple[list[str], bool
 
 def find_videos(store: Store, youtube: YouTube, phrases: list[str]) -> Found:
     """Every different video for these phrases. At the limit, returns what it has so far."""
-    ids, new_searches, limit = [], 0, None
+    ids, new_searches, limit, places = [], 0, None, {}
     for phrase in phrases:
         try:
             found, is_new = search(store, youtube, phrase)
@@ -64,14 +75,21 @@ def find_videos(store: Store, youtube: YouTube, phrases: list[str]) -> Found:
             limit = e  # keep going: later phrases may be saved
             continue
         ids += found
+        for place, video_id in enumerate(found):
+            places[video_id] = min(place, places.get(video_id, place))
         new_searches += is_new
     if limit and not ids:
         raise limit
 
-    ids = list(dict.fromkeys(ids))  # removes duplicates, keeps the order
+    return Found(get_videos(store, youtube, ids), new_searches, limit is not None, places)
+
+
+def get_videos(store: Store, youtube: YouTube, ids: list[str]) -> list[Video]:
+    """The details of these videos, without duplicates."""
+    ids = list(dict.fromkeys(ids))
     saved = store.videos(ids)
     store.save_videos(youtube.details([i for i in ids if i not in saved]))
-    return Found(list(store.videos(ids).values()), new_searches, limit is not None)
+    return list(store.videos(ids).values())
 
 
 def main() -> None:
