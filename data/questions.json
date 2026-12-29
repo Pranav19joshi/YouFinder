@@ -40,9 +40,11 @@
       "options": [
         "English",
         "Hindi or Urdu",
-        "Hindi-English mix",
         "Other Indian language",
         "Spanish or Portuguese",
+        "Other European language",
+        "Arabic",
+        "Chinese, Japanese or Korean",
         "No talking",
         "Something else"
       ]
@@ -239,9 +241,11 @@
       "options": [
         "English",
         "Hindi or Urdu",
-        "Hindi-English mix",
         "Other Indian language",
         "Spanish or Portuguese",
+        "Other European language",
+        "Arabic",
+        "Chinese, Japanese or Korean",
         "No line, just action",
         "Something else"
       ]
@@ -450,9 +454,11 @@
       "options": [
         "English",
         "Hindi or Urdu",
-        "Hindi-English mix",
         "Other Indian language",
         "Spanish or Portuguese",
+        "Other European language",
+        "Arabic",
+        "Chinese, Japanese or Korean",
         "More than one",
         "Something else"
       ]
