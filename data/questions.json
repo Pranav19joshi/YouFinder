@@ -1,0 +1,675 @@
+{
+  "always_add": "Not sure",
+  "start": [
+    {
+      "id": "clue",
+      "text": "What happened, or what was said?",
+      "type": "typed"
+    },
+    {
+      "id": "knows",
+      "text": "Do you know anyone in it, even a little?",
+      "type": "pick one",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    }
+  ],
+  "questions": {
+    "going_on": {
+      "text": "What was going on?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Gaming",
+        "Reacting to something",
+        "Talking to camera",
+        "Interview or podcast",
+        "Prank",
+        "Accident or fail",
+        "Performance",
+        "Sport",
+        "Something else"
+      ]
+    },
+    "language": {
+      "text": "What language did you hear?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "English",
+        "Hindi or Urdu",
+        "Hindi-English mix",
+        "Other Indian language",
+        "Spanish or Portuguese",
+        "No talking",
+        "Something else"
+      ]
+    },
+    "main_person": {
+      "text": "Who was the main person?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Man",
+        "Woman",
+        "Child",
+        "Animal",
+        "A group, no main one",
+        "Nobody seen"
+      ]
+    },
+    "place": {
+      "text": "Where was it?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Studio or bedroom",
+        "Another room at home",
+        "Street",
+        "Shop or restaurant",
+        "School or office",
+        "Nature",
+        "In a vehicle",
+        "Stage or stadium",
+        "Several places",
+        "Something else"
+      ]
+    },
+    "did": {
+      "text": "What did they do?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Said something funny or odd",
+        "Fell or got hurt",
+        "Got tricked",
+        "Did something skilful",
+        "Argued or shouted",
+        "Laughed or cried",
+        "More than one",
+        "Something else"
+      ]
+    },
+    "seen_as": {
+      "text": "Where did you see it?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Full video",
+        "Short or Reel",
+        "Meme edit",
+        "Compilation",
+        "Livestream or a clip of one",
+        "Something else"
+      ]
+    },
+    "region": {
+      "text": "Where did they seem to be from?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "South Asia",
+        "UK or Ireland",
+        "US or Canada",
+        "Rest of Europe",
+        "Latin America",
+        "East or South-East Asia",
+        "Middle East or Africa",
+        "Australia or NZ",
+        "More than one"
+      ]
+    },
+    "exact_words": {
+      "text": "Any exact words you remember?",
+      "scores": "words",
+      "type": "typed"
+    },
+    "object": {
+      "text": "Any object, game, brand or place?",
+      "scores": "words",
+      "type": "typed"
+    },
+    "count": {
+      "text": "How many people could you see?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Nobody",
+        "One",
+        "Two",
+        "3 to 5",
+        "A crowd",
+        "It changed"
+      ]
+    },
+    "talking_to": {
+      "text": "Who were they talking to?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "The camera",
+        "One person",
+        "A crowd",
+        "Nobody",
+        "More than one of these"
+      ]
+    },
+    "whole": {
+      "text": "Was that the whole video or a piece?",
+      "scores": "facts",
+      "type": "pick one",
+      "options": [
+        "The whole video",
+        "A piece of something longer"
+      ]
+    },
+    "writing": {
+      "text": "Any writing on screen or signs?",
+      "scores": "words",
+      "type": "pick one",
+      "options": [
+        "English",
+        "Hindi",
+        "Arabic or Urdu",
+        "Chinese, Japanese or Korean",
+        "Another language",
+        "More than one",
+        "None"
+      ]
+    },
+    "animal_vehicle": {
+      "text": "Any animal or vehicle?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Dog or cat",
+        "Other animal",
+        "Car",
+        "Bike",
+        "Boat",
+        "Plane",
+        "More than one",
+        "None"
+      ]
+    },
+    "looks": {
+      "text": "What did they look like? (pick any)",
+      "scores": "video",
+      "type": "pick any",
+      "options": [
+        "Glasses",
+        "Beard or moustache",
+        "Long hair",
+        "Bright or unusual hair",
+        "Cap, hat or turban",
+        "Mask or costume"
+      ]
+    },
+    "when_seen": {
+      "text": "When did you see it?",
+      "scores": "facts",
+      "type": "pick one",
+      "options": [
+        "This month",
+        "This year",
+        "1-3 years ago",
+        "4 or more years ago"
+      ]
+    },
+    "role": {
+      "text": "Who did they seem to be?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Creator",
+        "Guest",
+        "Passer-by",
+        "Worker",
+        "Performer",
+        "Athlete",
+        "Something else"
+      ]
+    },
+    "line_language": {
+      "text": "What language was the line in?",
+      "scores": "words",
+      "type": "pick one",
+      "options": [
+        "English",
+        "Hindi or Urdu",
+        "Hindi-English mix",
+        "Other Indian language",
+        "Spanish or Portuguese",
+        "No line, just action",
+        "Something else"
+      ]
+    },
+    "others": {
+      "text": "Who else was there?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Nobody",
+        "Friends",
+        "Family",
+        "Strangers",
+        "Police or staff",
+        "A mix",
+        "Something else"
+      ]
+    },
+    "upload": {
+      "text": "Whose upload was it?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "The creator's own",
+        "A repost",
+        "Someone reacting to it",
+        "A compilation channel",
+        "Something else"
+      ]
+    },
+    "mood": {
+      "text": "What was the mood?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Funny",
+        "Shocking",
+        "Angry",
+        "Sad",
+        "Wholesome",
+        "Informative",
+        "A mix",
+        "Something else"
+      ]
+    },
+    "age": {
+      "text": "Roughly how old were they?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Under 13",
+        "13-17",
+        "18-25",
+        "26-35",
+        "36-50",
+        "Over 50",
+        "Mixed ages"
+      ]
+    },
+    "acted": {
+      "text": "How did they act?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Loud",
+        "Calm",
+        "Scared",
+        "Angry",
+        "Confused",
+        "Laughing",
+        "It changed",
+        "Something else"
+      ]
+    },
+    "wearing": {
+      "text": "What were they wearing?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Casual",
+        "Formal",
+        "Uniform",
+        "Sports kit",
+        "Traditional",
+        "Costume",
+        "A mix",
+        "Something else"
+      ]
+    },
+    "screen": {
+      "text": "What was added on screen?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Nothing",
+        "Subtitles",
+        "Big meme text",
+        "Logo or watermark",
+        "Facecam in a corner",
+        "More than one",
+        "Something else"
+      ]
+    },
+    "filmed": {
+      "text": "How was it filmed?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Webcam or tripod",
+        "Handheld phone",
+        "Professional camera",
+        "CCTV or dashcam",
+        "Screen recording",
+        "A mix"
+      ]
+    },
+    "sound": {
+      "text": "What about the sound?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Just talking",
+        "Background music",
+        "A full song",
+        "Meme sound effects",
+        "Natural sound only",
+        "A mix"
+      ]
+    },
+    "time": {
+      "text": "Day or night?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Day",
+        "Night",
+        "Indoors, couldn't tell",
+        "Both"
+      ]
+    },
+    "real": {
+      "text": "Real or staged?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Real",
+        "Staged",
+        "A bit of both"
+      ]
+    },
+    "ending": {
+      "text": "How did it end?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "With a punchline",
+        "People laughing",
+        "An argument",
+        "Someone left",
+        "It cut off",
+        "Something else"
+      ]
+    },
+    "name": {
+      "text": "Any part of their name or channel?",
+      "scores": "words",
+      "type": "typed"
+    },
+    "p_makes": {
+      "text": "What do they usually make?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Gaming",
+        "Reactions",
+        "Comedy or pranks",
+        "Podcasts or interviews",
+        "Vlogs or travel",
+        "Education or tech",
+        "Music",
+        "Lifestyle, food or fitness",
+        "A mix",
+        "Something else"
+      ]
+    },
+    "p_from": {
+      "text": "Where are they from?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "South Asia",
+        "UK or Ireland",
+        "US or Canada",
+        "Rest of Europe",
+        "Latin America",
+        "East or South-East Asia",
+        "Middle East or Africa",
+        "Australia or NZ",
+        "More than one"
+      ]
+    },
+    "p_language": {
+      "text": "What language do they usually speak?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "English",
+        "Hindi or Urdu",
+        "Hindi-English mix",
+        "Other Indian language",
+        "Spanish or Portuguese",
+        "More than one",
+        "Something else"
+      ]
+    },
+    "p_company": {
+      "text": "Who do they usually appear with?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Nobody",
+        "One partner",
+        "A regular group",
+        "Changing guests",
+        "It varies"
+      ]
+    },
+    "p_who": {
+      "text": "Who are they?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Man",
+        "Woman",
+        "A duo",
+        "A group",
+        "Never shows a face"
+      ]
+    },
+    "p_faces": {
+      "text": "Do you see them here? (six faces)",
+      "scores": "person",
+      "type": "faces",
+      "options": [
+        "Tap a face",
+        "None of them"
+      ]
+    },
+    "whose_channel": {
+      "text": "Whose channel was it on?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Their own",
+        "A friend's or group's",
+        "A fan or clips channel",
+        "TV or news",
+        "Something else"
+      ]
+    },
+    "p_peak": {
+      "text": "When were they most popular?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Before 2015",
+        "2015-2018",
+        "2019-2021",
+        "2022 or later",
+        "The whole time"
+      ]
+    },
+    "p_platform": {
+      "text": "Where are they best known?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "YouTube",
+        "Twitch or Kick",
+        "TikTok or Instagram",
+        "TV or films",
+        "Sport",
+        "Music",
+        "More than one"
+      ]
+    },
+    "p_looks": {
+      "text": "What do they look like? (pick any)",
+      "scores": "person",
+      "type": "pick any",
+      "options": [
+        "Glasses",
+        "Beard or moustache",
+        "Long hair",
+        "Bright or unusual hair",
+        "Cap, hat or turban",
+        "Mask or costume"
+      ]
+    },
+    "p_age": {
+      "text": "Roughly how old are they?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Under 13",
+        "13-17",
+        "18-25",
+        "26-35",
+        "36-50",
+        "Over 50",
+        "Mixed ages"
+      ]
+    },
+    "p_know": {
+      "text": "How do you know them?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "I watch their channel",
+        "Clips or memes",
+        "TV or films",
+        "Sport",
+        "Music",
+        "A friend told me",
+        "More than one"
+      ]
+    },
+    "part": {
+      "text": "What was their part in the clip?",
+      "scores": "video",
+      "type": "pick one",
+      "options": [
+        "Main person",
+        "Guest",
+        "In the background",
+        "Only a voice",
+        "More than one"
+      ]
+    },
+    "p_style": {
+      "text": "What's their style?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Loud",
+        "Calm",
+        "Sarcastic",
+        "Serious",
+        "Silly",
+        "It varies"
+      ]
+    },
+    "p_size": {
+      "text": "How big are they?",
+      "scores": "person",
+      "type": "pick one",
+      "options": [
+        "Huge",
+        "Fairly popular",
+        "Small channel"
+      ]
+    }
+  },
+  "order": {
+    "knows_someone": [
+      "name",
+      "p_makes",
+      "p_from",
+      "p_language",
+      "p_company",
+      "p_who",
+      "p_faces",
+      "whose_channel",
+      "going_on",
+      "others",
+      "exact_words",
+      "seen_as",
+      "p_peak",
+      "p_platform",
+      "p_looks",
+      "p_age",
+      "p_know",
+      "part",
+      "place",
+      "did",
+      "line_language",
+      "p_style",
+      "p_size",
+      "object",
+      "whole",
+      "when_seen",
+      "mood",
+      "screen",
+      "filmed",
+      "sound"
+    ],
+    "knows_nobody": [
+      "going_on",
+      "language",
+      "main_person",
+      "place",
+      "did",
+      "seen_as",
+      "region",
+      "exact_words",
+      "object",
+      "count",
+      "talking_to",
+      "whole",
+      "writing",
+      "animal_vehicle",
+      "looks",
+      "when_seen",
+      "role",
+      "line_language",
+      "others",
+      "upload",
+      "mood",
+      "age",
+      "acted",
+      "wearing",
+      "screen",
+      "filmed",
+      "sound",
+      "time",
+      "real",
+      "ending"
+    ]
+  },
+  "always_first": 3
+}

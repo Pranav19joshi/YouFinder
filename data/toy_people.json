@@ -1,0 +1,122 @@
+{
+  "Sidemen": {
+    "p_makes": ["Comedy or pranks", "medium"],
+    "p_from": ["UK or Ireland", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["A regular group", "high"],
+    "p_who": ["A group", "high"],
+    "p_peak": ["2022 or later", "medium"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "high"],
+    "p_style": ["Loud", "medium"],
+    "p_size": ["Huge", "high"]
+  },
+  "ChrisMD": {
+    "p_makes": ["Something else", "medium"],
+    "p_from": ["UK or Ireland", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["Changing guests", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["2015-2018", "medium"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "high"],
+    "p_style": ["Silly", "low"],
+    "p_size": ["Fairly popular", "medium"]
+  },
+  "Markiplier": {
+    "p_makes": ["Gaming", "high"],
+    "p_from": ["US or Canada", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["Nobody", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["2015-2018", "medium"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["36-50", "medium"],
+    "p_style": ["Loud", "medium"],
+    "p_size": ["Huge", "high"]
+  },
+  "Ryan Trahan": {
+    "p_makes": ["Vlogs or travel", "high"],
+    "p_from": ["US or Canada", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["One partner", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["2022 or later", "high"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "medium"],
+    "p_style": ["Silly", "low"],
+    "p_size": ["Huge", "medium"]
+  },
+  "WillNE": {
+    "p_makes": ["Reactions", "high"],
+    "p_from": ["UK or Ireland", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["Nobody", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["2019-2021", "medium"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "medium"],
+    "p_style": ["Sarcastic", "high"],
+    "p_size": ["Fairly popular", "medium"]
+  },
+  "Good Good": {
+    "p_makes": ["Something else", "high"],
+    "p_from": ["US or Canada", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["A regular group", "high"],
+    "p_who": ["A group", "high"],
+    "p_peak": ["2022 or later", "medium"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "low"],
+    "p_style": ["Silly", "low"],
+    "p_size": ["Fairly popular", "medium"]
+  },
+  "MrBeast": {
+    "p_makes": ["Something else", "medium"],
+    "p_from": ["US or Canada", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["A regular group", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["2022 or later", "high"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "high"],
+    "p_style": ["Loud", "high"],
+    "p_size": ["Huge", "high"]
+  },
+  "PewDiePie": {
+    "p_makes": ["Gaming", "high"],
+    "p_from": ["Rest of Europe", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["Nobody", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["2015-2018", "high"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["36-50", "medium"],
+    "p_style": ["Sarcastic", "medium"],
+    "p_size": ["Huge", "high"]
+  },
+  "Emma Chamberlain": {
+    "p_makes": ["Vlogs or travel", "high"],
+    "p_from": ["US or Canada", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["Nobody", "high"],
+    "p_who": ["Woman", "high"],
+    "p_peak": ["2019-2021", "high"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["18-25", "medium"],
+    "p_style": ["Calm", "low"],
+    "p_size": ["Huge", "low"]
+  },
+  "MKBHD": {
+    "p_makes": ["Education or tech", "high"],
+    "p_from": ["US or Canada", "high"],
+    "p_language": ["English", "high"],
+    "p_company": ["Nobody", "medium"],
+    "p_who": ["Man", "high"],
+    "p_peak": ["The whole time", "medium"],
+    "p_platform": ["YouTube", "high"],
+    "p_age": ["26-35", "high"],
+    "p_style": ["Calm", "high"],
+    "p_size": ["Huge", "high"]
+  }
+}
