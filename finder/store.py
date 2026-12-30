@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS videos (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
     channel TEXT NOT NULL, channel_id TEXT NOT NULL, length INTEGER NOT NULL,
     upload_date TEXT NOT NULL, thumbnail TEXT NOT NULL,
-    top_comments TEXT, fetched TEXT NOT NULL
+    top_comments TEXT, fetched TEXT NOT NULL, short INTEGER
 );
 CREATE TABLE IF NOT EXISTS video_labels (
     video_id TEXT NOT NULL REFERENCES videos ON DELETE CASCADE,
@@ -60,10 +60,18 @@ def tidy(text: str) -> str:
 
 class Store:
     def __init__(self, path: Path | str = DATABASE) -> None:
-        self._db = sqlite3.connect(path, check_same_thread=False)  # Streamlit changes threads
+        self._db = sqlite3.connect(path, check_same_thread=False)  # each step runs in its own thread
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(TABLES)
+        self._add_shorts()
         self.delete_old()
+
+    def _add_shorts(self) -> None:
+        """For a database from before Shorts were left out. NULL means "ask YouTube again"."""
+        if "short" not in [row[1] for row in self._db.execute("PRAGMA table_info(videos)")]:
+            with self._db:
+                self._db.execute("ALTER TABLE videos ADD COLUMN short INTEGER")
+                self._db.execute("UPDATE videos SET short = 0 WHERE length > 180")
 
     def close(self) -> None:
         self._db.close()
@@ -110,20 +118,21 @@ class Store:
         found = {}
         for video_id in ids:
             row = self._db.execute(
-                "SELECT id, title, description, channel, channel_id, length, upload_date, thumbnail"
-                " FROM videos WHERE id = ?",
+                "SELECT id, title, description, channel, channel_id, length, upload_date, thumbnail, short"
+                " FROM videos WHERE id = ? AND short IS NOT NULL",
                 (video_id,),
             ).fetchone()
             if row:
-                found[video_id] = Video(*row)
+                found[video_id] = Video(*row[:-1], short=bool(row[-1]))
         return found
 
     def save_videos(self, videos: list[Video]) -> None:
         now = datetime.now(UTC).isoformat()
         with self._db:
             self._db.executemany(
-                "INSERT OR IGNORE INTO videos VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
-                [(*astuple(video), now) for video in videos],
+                "INSERT INTO videos VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET short = excluded.short",
+                [(*astuple(video)[:-1], now, video.short) for video in videos],
             )
 
     def comments(self, video_id: str) -> list[str] | None:

@@ -151,7 +151,7 @@ def test_no_internet_and_no_key(monkeypatch):
 def test_duplicates_removed_and_repeat_is_free(web, store):
     api = YouTube("key")
     first = fetch.find_videos(store, api, ["a", "b"])
-    assert [v.id for v in first.videos] == ["shared", "only-a", "only-b"]
+    assert [v.id for v in first.videos] == ["shared", "only-a", "only-b -shorts"]
     assert first.new_searches == 2
 
     calls = len(web.calls)
@@ -179,7 +179,7 @@ def test_failed_search_is_counted_but_not_saved(web, store):
     with pytest.raises(YouTubeError):
         fetch.find_videos(store, YouTube("key"), ["a"])
     assert store.searches_used(youtube_day()) == 1
-    assert store.search("a") is None
+    assert store.search("a -shorts") is None
 
 
 def test_old_data_and_its_labels_are_deleted(web, store):
@@ -188,9 +188,9 @@ def test_old_data_and_its_labels_are_deleted(web, store):
     now = datetime.now(UTC)
 
     store.delete_old(now + timedelta(days=29))
-    assert store.search("a") and store.videos(["shared"])
+    assert store.search("a -shorts") and store.videos(["shared"])
     store.delete_old(now + timedelta(days=30, minutes=1))
-    assert store.search("a") is None and not store.videos(["shared"])
+    assert store.search("a -shorts") is None and not store.videos(["shared"])
     assert store._db.execute("SELECT count(*) FROM video_labels").fetchone() == (0,)
 
 
@@ -205,7 +205,7 @@ def test_one_row_per_label(store):
 
 def test_odd_characters_are_safe(web, store):
     phrase = "it's'); DROP TABLE videos; -- चिड़ियाघर"
-    fetch.find_videos(store, YouTube("key"), [phrase])
+    fetch.search(store, YouTube("key"), phrase)
     assert store.search(phrase) == ["shared", f"only-{phrase}"]
 
 
@@ -223,3 +223,50 @@ def test_phrases_are_reused_until_the_answers_change(monkeypatch, store):
 
     assert get("A clue") == get("a  clue") == ["phrase 1"]
     assert get("a clue", {"Where was it?": "Street"}) == ["phrase 2"]
+
+
+@pytest.mark.parametrize("width, height, length, date, expected", [
+    (405, 720, 40, "2023-01-01", True), (720, 720, 170, "2025-01-01", True),
+    (405, 720, 170, "2023-01-01", False), (405, 720, 200, "2025-01-01", False),
+    (1280, 720, 16, "2010-07-09", False), (0, 0, 20, "2025-01-01", False),
+])
+def test_what_counts_as_a_short(width, height, length, date, expected):
+    assert youtube.is_short(width, height, length, date) == expected
+
+
+def test_every_other_search_avoids_shorts():
+    assert fetch.avoid_shorts(["a", "b", "c", "d"]) == ["a", "b -shorts", "c", "d -shorts"]
+    assert fetch.avoid_shorts(["a"]) == ["a -shorts"]
+    assert fetch.avoid_shorts(["red shorts"]) == ["red shorts"]
+
+
+def test_shorts_are_left_out(store, monkeypatch):
+    api = YouTube("key")
+    made = [youtube.Video(i, i, "", "C", "UC1", 30, "2025-01-01", "", short=i == "s") for i in ("a", "s")]
+    asked = []
+    monkeypatch.setattr(api, "details", lambda ids: asked.append(ids) or [v for v in made if v.id in ids])
+    assert [v.id for v in fetch.get_videos(store, api, ["a", "s"])] == ["a"]
+    fetch.get_videos(store, api, ["a", "s"])
+    assert asked == [["a", "s"], []]  # a known Short isn't asked about again
+
+
+def test_older_database_is_checked_for_shorts(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(youtube_tables().replace(", short INTEGER", ""))
+    row = "INSERT INTO videos VALUES (?, 't', '', 'c', 'u', ?, '2025-01-01', '', '[\"hi\"]', ?)"
+    now = datetime.now(UTC).isoformat()
+    old.executemany(row, [("brief", 30, now), ("long", 900, now)])
+    old.commit()
+    old.close()
+    store = Store(path)
+    assert list(store.videos(["brief", "long"])) == ["long"]  # only the brief one needs checking
+    store.save_videos([youtube.Video("brief", "t", "", "c", "u", 30, "2025-01-01", "")])
+    assert "brief" in store.videos(["brief"]) and store.comments("brief") == ["hi"]
+    store.close()
+
+
+def youtube_tables():
+    from finder.store import TABLES
+
+    return TABLES

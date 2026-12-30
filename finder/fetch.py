@@ -65,10 +65,21 @@ def search(store: Store, youtube: YouTube, phrase: str) -> tuple[list[str], bool
     return ids, True
 
 
+def avoid_shorts(phrases: list[str]) -> list[str]:
+    """Adds "-shorts" to every other phrase, ending with the last.
+
+    It brings back far more normal videos, but not all of the ones a plain search finds, so use both.
+    """
+    return [
+        f"{phrase} -shorts" if (len(phrases) - n) % 2 and "shorts" not in tidy(phrase) else phrase
+        for n, phrase in enumerate(phrases)
+    ]
+
+
 def find_videos(store: Store, youtube: YouTube, phrases: list[str]) -> Found:
     """Every different video for these phrases. At the limit, returns what it has so far."""
     ids, new_searches, limit, places = [], 0, None, {}
-    for phrase in phrases:
+    for phrase in avoid_shorts(phrases):
         try:
             found, is_new = search(store, youtube, phrase)
         except LimitError as e:
@@ -85,11 +96,11 @@ def find_videos(store: Store, youtube: YouTube, phrases: list[str]) -> Found:
 
 
 def get_videos(store: Store, youtube: YouTube, ids: list[str]) -> list[Video]:
-    """The details of these videos, without duplicates."""
+    """The details of these videos, without duplicates or Shorts."""
     ids = list(dict.fromkeys(ids))
     saved = store.videos(ids)
     store.save_videos(youtube.details([i for i in ids if i not in saved]))
-    return list(store.videos(ids).values())
+    return [video for video in store.videos(ids).values() if not video.short]
 
 
 def main() -> None:

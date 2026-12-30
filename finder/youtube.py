@@ -41,6 +41,7 @@ class Video:
     length: int  # seconds; 0 for a live stream
     upload_date: str
     thumbnail: str
+    short: bool = False  # a YouTube Short
 
 
 @dataclass
@@ -65,13 +66,10 @@ def seconds(duration: str) -> int:
     return ((days * 24 + hours) * 60 + minutes) * 60 + secs
 
 
-def load_picture(url: str) -> bytes | None:
-    """A channel's picture. YouTube often refuses to show these inside other web pages."""
-    try:
-        reply = requests.get(url, timeout=10)
-    except requests.RequestException:
-        return None
-    return reply.content if reply.ok else None
+def is_short(width: float, height: float, length: int, upload_date: str) -> bool:
+    """YouTube's rule: upright or square, and up to 3 minutes, or 1 for older uploads."""
+    longest = 180 if upload_date >= "2024-10-15" else 60
+    return 0 < width <= height and 0 < length <= longest
 
 
 class YouTube:
@@ -117,7 +115,8 @@ class YouTube:
         """Deleted and private videos are missing from the answer."""
         videos = []
         for group in batched(ids, PER_CALL):
-            data = self._get("videos", part="snippet,contentDetails", id=",".join(group))
+            # With maxHeight, "player" says how wide each video is at that height.
+            data = self._get("videos", part="snippet,contentDetails,player", maxHeight=720, id=",".join(group))
             videos += [self._video(item) for item in data.get("items", [])]
         return videos
 
@@ -126,15 +125,20 @@ class YouTube:
         about = item["snippet"]
         pictures = about.get("thumbnails", {})
         picture = pictures.get("medium") or pictures.get("default") or {}
+        length = seconds(item.get("contentDetails", {}).get("duration", ""))
+        upload_date = about["publishedAt"][:10]
+        player = item.get("player", {})
+        width, height = float(player.get("embedWidth") or 0), float(player.get("embedHeight") or 0)
         return Video(
             id=item["id"],
             title=about["title"],
             description=about.get("description", ""),
             channel=about.get("channelTitle", ""),
             channel_id=about["channelId"],
-            length=seconds(item.get("contentDetails", {}).get("duration", "")),
-            upload_date=about["publishedAt"][:10],
+            length=length,
+            upload_date=upload_date,
             thumbnail=picture.get("url", ""),
+            short=is_short(width, height, length, upload_date),
         )
 
     def channel(self, handle: str = "", channel_id: str = "") -> Channel | None:
