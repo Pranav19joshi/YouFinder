@@ -1,224 +1,259 @@
-"""The web page. All the game logic is in finder/game.py. Run: uv run python -m streamlit run app.py"""
+"""The web server. All the game logic is in finder/game.py, and the page is in web/. Run: uv run app.py"""
 
-import html
 import os
-import re
 import secrets
+import sys
+import threading
+import webbrowser
+from dataclasses import dataclass, field
+from pathlib import Path
 
-import streamlit as st
+from dotenv import load_dotenv
+from flask import Flask, abort, jsonify, request
 
 from finder import setup
 from finder.game import Game
 from finder.llm.base import LLMError
+from finder.llm.providers import main_name, reader_names
 from finder.questions import QuestionsError
 from finder.scoring import NOT_SURE
 from finder.shortlist import Shortlist
-from finder.youtube import YouTubeError, load_picture
+from finder.youtube import Video, YouTubeError
 
+WEB = Path(__file__).resolve().parent / "web"
 PROBLEMS = (LLMError, YouTubeError, QuestionsError)
 MAX_GAMES = 50  # kept in memory; the oldest goes first
+LONGEST_CLUE, LONGEST_ANSWER = 500, 200  # characters
+READERS = {"groq": "Groq", "gemini": "Gemini", "claude": "Claude"}
+# The page may only load its own code, YouTube's pictures and YouTube's player.
+RULES = (
+    "default-src 'self'; img-src 'self' data: https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com;"
+    " frame-src https://www.youtube.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+
+load_dotenv()
+server = Flask(__name__, static_folder=str(WEB), static_url_path="/web")
+server.config["MAX_CONTENT_LENGTH"] = 20_000
 
 
-@st.cache_resource(show_spinner=False)
+@dataclass
+class Play:
+    """One game, with what the page needs to know about it."""
+
+    clue: str
+    knows_someone: bool
+    reader: str
+    game: Game | None = None
+    turn: int = 0  # goes up with every action, so a second click on an old button is ignored
+    busy: bool = True
+    problem: str = ""
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+games: dict[str, Play] = {}
+model: list[Shortlist] = []  # shared by everyone, because it's slow to load
+model_lock = threading.Lock()
+
+
 def shortlist() -> Shortlist:
-    """Shared by everyone, because the model is slow to load."""
-    return Shortlist()
+    with model_lock:
+        if not model:
+            model.append(Shortlist())
+        return model[0]
 
 
-@st.cache_resource
-def games() -> dict[str, Game]:
-    """Kept outside the session, so refreshing the page doesn't lose a game."""
-    return {}
+# Running a step
 
 
-@st.cache_data(ttl=86400, max_entries=300, show_spinner=False)
-def face(name: str, url: str) -> bytes | str:
-    """The person's picture, or their initial when there isn't one."""
-    picture = load_picture(url) if url else None
-    if picture:
-        return picture
-    initial = html.escape(name[:1].upper())
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" fill="#e6ecf5"/>'
-        f'<text x="120" y="155" font-size="100" font-family="sans-serif" text-anchor="middle" fill="#1a5fa8">{initial}</text></svg>'
-    )
+def run(play: Play, action) -> None:
+    """Does a step in the background. The page asks how it's going."""
+
+    def work() -> None:
+        before = play.game.sources.reader.name if play.game else ""
+        try:
+            action()
+        except PROBLEMS as e:
+            play.problem = str(e)
+        except Exception:
+            server.logger.exception("A step failed")
+            play.problem = "Something unexpected went wrong. The server's window has the details."
+        if play.game:
+            now = play.game.sources.reader.name
+            if before and now != before:
+                play.game.notes.append(
+                    f"{READERS.get(before, before)} isn't answering, so {READERS.get(now, now)} reads your answers now."
+                )
+        play.busy = False
+
+    threading.Thread(target=work, daemon=True).start()
 
 
-def safe(text: str) -> str:
-    """Stops titles from being read as formatting."""
-    return re.sub(r"([\\`*_{}\[\]()#+!|~$<>:-])", r"\\\1", " ".join(text.split()))
-
-
-def do(turn: int, action, *args) -> None:
-    """A button was pressed. A second click on an old button is ignored."""
-    if turn == st.session_state.turn and "action" not in st.session_state:
-        st.session_state.action = (action, args)
-
-
-def button(label: str, action, *args, **options) -> None:
-    turn = st.session_state.turn
-    st.button(label, key=f"{turn}-{options.pop('key', label)}", on_click=do, args=(turn, action, *args), **options)
-
-
-def run_action() -> None:
-    """Does what the last button asked for, with a message while it's working."""
-    if "action" not in st.session_state:
-        return
-    action, args = st.session_state.pop("action")
-    st.session_state.turn += 1
-    st.session_state.problem = ""
-    try:
-        with st.spinner("Working on it. Searching can take up to a minute..."):
-            action(*args)
-    except PROBLEMS as e:
-        st.session_state.problem = str(e)
-    st.rerun()
-
-
-def new_game(clue: str, knows_someone: bool) -> None:
-    if os.environ.get("FINDER_PUBLIC") and (os.environ.get("LLM_PROVIDER") or "claude") == "claude":
+def start(play: Play) -> None:
+    if os.environ.get("FINDER_PUBLIC") and main_name() == "claude":
         raise LLMError("The public version can't use Claude. Set LLM_PROVIDER to gemini or groq.")
     sources, book = setup.load(shortlist())
-    game = Game(sources, book, clue, knows_someone)
-    while len(games()) >= MAX_GAMES:
-        games().pop(next(iter(games())))
+    sources.reader.use(play.reader)
+    play.game = Game(sources, book, play.clue, play.knows_someone)
+    play.game.start()
+
+
+# What the page is told
+
+
+def about(video: Video) -> dict:
+    minutes, seconds = divmod(video.length, 60)
+    hours, minutes = divmod(minutes, 60)
+    length = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+    return {
+        "id": video.id, "title": " ".join(video.title.split()), "channel": video.channel,
+        "year": video.upload_date[:4], "length": length, "picture": video.thumbnail,
+    }
+
+
+def state(game_id: str, play: Play) -> dict:
+    busy, game = play.busy, play.game  # busy first, so a finished step is never shown half done
+    told = {
+        "id": game_id, "turn": play.turn, "busy": busy, "problem": play.problem, "clue": play.clue,
+        "knows": play.knows_someone, "step": "new", "status": "Getting ready", "notes": [],
+    }
+    if not game:
+        return told | ({} if busy else {"step": "failed"})
+    told |= {
+        "step": game.step, "status": game.status or "Getting ready", "notes": list(game.notes),
+        "round": game.round, "asked": game.asked, "reader": game.sources.reader.name,
+    }
+    if busy:
+        return told
+    if game.step == "question":
+        q = game.question
+        told["question"] = {"id": q.id, "text": q.text, "type": q.type, "options": q.options}
+        told |= {"progress": game.progress, "can_show": game.can_show}
+    elif game.step == "faces":
+        told["faces"] = [{"name": p.name, "picture": p.picture} for p in game.faces]
+    elif game.step == "videos":
+        told["shown"] = [about(s.video) | {"reason": s.reason} for s in game.shown]
+    elif game.step == "over":
+        told["found"] = about(game.videos[game.found]) if game.found else None
+    return told
+
+
+# Addresses
+
+
+@server.get("/")
+def page():
+    return server.send_static_file("index.html")
+
+
+@server.get("/privacy")
+def privacy():
+    return server.send_static_file("privacy.html")
+
+
+@server.get("/api/setup")
+def readers():
+    """Who can read typed answers, for the menu."""
+    ready = reader_names()
+    offered = [n for n in READERS if n in ready or (n == "groq" and not os.environ.get("FINDER_PUBLIC"))]
+    return jsonify({
+        "readers": [{"id": n, "name": READERS[n], "ready": n in ready} for n in offered],
+        "reader": ready[0] if ready else "",
+    })
+
+
+def text(value, longest: int) -> str:
+    if not isinstance(value, str) or len(value) > longest:
+        abort(400)
+    return value.strip()
+
+
+@server.post("/api/games")
+def new_game():
+    sent = request.get_json()
+    clue = text(sent.get("clue"), LONGEST_CLUE)
+    if not clue:
+        abort(400)
+    while len(games) >= MAX_GAMES:
+        games.pop(next(iter(games)))
     game_id = secrets.token_urlsafe(12)
-    games()[game_id] = game
-    st.query_params["game"] = game_id
-    game.start()
+    play = games[game_id] = Play(clue, sent.get("knows") is True, text(sent.get("reader", ""), 20))
+    run(play, lambda: start(play))
+    return jsonify(state(game_id, play))
 
 
-def leave_game() -> None:
-    games().pop(st.query_params.get("game"), None)
-    st.query_params.clear()
+@server.get("/api/games/<game_id>")
+def look(game_id: str):
+    return jsonify(state(game_id, games.get(game_id) or abort(404)))
 
 
-def show_start() -> None:
-    st.title("Video Finder")
-    st.write("Half remember a YouTube video? Describe it, answer a few quick questions, and I'll look for it.")
-    clue = st.text_area(
-        "What happened, or what was said?", max_chars=500,
-        placeholder="A man waves from a boat, then falls in",
-    )
-    knows = st.radio("Do you know anyone in it, even a little?", ["No", "Yes"], horizontal=True)
-    if st.button("Find it", type="primary"):
-        if clue.strip():
-            do(st.session_state.turn, new_game, clue.strip(), knows == "Yes")
-            st.rerun()
-        st.warning("Describe the video first.")
+@server.post("/api/games/<game_id>/reader")
+def change_reader(game_id: str):
+    play = games.get(game_id) or abort(404)
+    play.reader = text(request.get_json().get("reader"), 20)
+    if play.game:
+        play.game.sources.reader.use(play.reader)
+    return jsonify(state(game_id, play))
 
 
-def show_question(game: Game) -> None:
-    question = game.question
-    st.caption(f"Round {game.round}, question {game.asked + 1}")
-    st.header(question.text)
-    turn = st.session_state.turn
-
-    if question.type == "typed":
-        with st.form(f"form-{turn}", border=False):
-            typed = st.text_input("Your answer", max_chars=200)
-            sent = st.form_submit_button("Continue", type="primary")
-        if sent:
-            do(turn, game.answer, [], typed)
-            st.rerun()
-        button("Skip", game.answer, [NOT_SURE])
-        return
-    if question.type == "pick any":
-        picks = [o for o in question.options if st.checkbox(o, key=f"{turn}-{o}")]
-        button("Continue", game.answer, picks, type="primary")
-        button(NOT_SURE, game.answer, [NOT_SURE])
-        return
-
-    columns = st.columns(2)
-    normal = [o for o in question.options if o != "Something else"]
-    for number, option in enumerate(normal):
-        with columns[number % 2]:
-            button(option, game.answer, [option], width="stretch")
-    button(NOT_SURE, game.answer, [NOT_SURE], width="stretch")
-    if "Something else" in question.options:
-        with st.expander("Something else"):
-            detail = st.text_input("What was it? (optional)", max_chars=200, key=f"{turn}-detail")
-            button("Send", game.answer, ["Something else"], detail)
+@server.post("/api/games/<game_id>")
+def act(game_id: str):
+    """One thing the user did. An action from an old turn, or during a step, changes nothing."""
+    play = games.get(game_id) or abort(404)
+    sent = request.get_json()
+    with play.lock:
+        if not play.busy and play.game and sent.get("turn") == play.turn:
+            action = find_action(play.game, sent)
+            play.turn += 1
+            play.busy, play.problem, play.game.status = True, "", ""
+            run(play, action)
+    return jsonify(state(game_id, play))
 
 
-def show_faces(game: Game) -> None:
-    st.header("Do you see them here?")
-    for start in range(0, len(game.faces), 3):
-        for column, person in zip(st.columns(3), game.faces[start : start + 3]):
-            with column.container(border=True):
-                st.image(face(person.name, person.picture), width="stretch")
-                button(person.name, game.pick_face, person, width="stretch")
-    button("None of them", game.reject_faces, width="stretch")
+def find_action(game: Game, sent: dict):
+    """The game method for what the page sent. Stops with a 400 if it doesn't fit the step."""
+    kind, value = sent.get("action"), sent.get("value")
+    if kind == "show" and game.can_show:
+        return game.show_now
+    if kind == "answer" and game.step == "question":
+        picks, typed = sent.get("picks"), text(sent.get("typed", ""), LONGEST_ANSWER)
+        allowed = [*game.question.options, NOT_SURE]
+        if isinstance(picks, list) and all(p in allowed for p in picks) and (picks or typed):
+            return lambda: game.answer(picks, typed)
+    if game.step == "faces":
+        if kind == "none":
+            return game.reject_faces
+        if kind == "face" and isinstance(value, int) and 0 <= value < len(game.faces):
+            person = game.faces[value]
+            return lambda: game.pick_face(person)
+    if game.step == "videos":
+        if kind in ("none", "wrong kind"):
+            return lambda: game.reject(None, kind == "wrong kind")
+        if kind in ("accept", "close") and value in [s.video.id for s in game.shown]:
+            return lambda: game.accept(value) if kind == "accept" else game.reject(value)
+    if kind == "retry" and game.step == "retry":
+        return game.retry
+    abort(400)
 
 
-def show_videos(game: Game) -> None:
-    st.caption(f"Round {game.round}")
-    st.header("Is it one of these?")
-    for item in game.shown:
-        video = item.video
-        with st.container(border=True):
-            picture, about = st.columns([2, 3])
-            if video.thumbnail:
-                picture.image(video.thumbnail, width="stretch")
-            about.markdown(f"**[{safe(video.title)}](https://www.youtube.com/watch?v={video.id})**")
-            about.caption(f"{safe(video.channel)}, {video.upload_date[:4]}")
-            about.write(safe(item.reason))
-            with about:
-                yes, close = st.columns(2)
-                with yes:
-                    button("Yes, this is it", game.accept, video.id, key=f"yes-{video.id}", type="primary", width="stretch")
-                with close:
-                    button("Close, but not it", game.reject, video.id, key=f"close-{video.id}", width="stretch")
-    button("None of these", game.reject, width="stretch")
-    button("None, and it's the wrong kind of video", game.reject, None, True, width="stretch")
-
-
-def show_end(game: Game) -> None:
-    if game.found:
-        video = game.videos[game.found]
-        st.header("Found it")
-        st.video(f"https://www.youtube.com/watch?v={video.id}")
-        st.markdown(f"**{safe(video.title)}**")
-        st.write(f"It took {game.asked} questions and {game.round} round{'s' if game.round > 1 else ''}.")
-    else:
-        st.header("Sorry, I couldn't find it")
-        st.write("Try again with a different detail: exact words, a place, or who was in it.")
-    button("Look for another video", leave_game, type="primary")
-
-
-def show_retry(game: Game) -> None:
-    st.header("Something went wrong")
-    st.write("Your answers are safe.")
-    button("Try again", game.retry, type="primary")
+@server.after_request
+def protect(reply):
+    reply.headers["Content-Security-Policy"] = RULES
+    reply.headers["X-Content-Type-Options"] = "nosniff"
+    reply.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"  # YouTube's player needs the origin
+    reply.headers["Cache-Control"] = "no-cache"
+    return reply
 
 
 def main() -> None:
-    st.set_page_config(page_title="Video Finder", page_icon=":material/video_search:")
-    st.session_state.setdefault("turn", 0)
-    run_action()
+    from waitress import serve
 
-    game = games().get(st.query_params.get("game"))
-    if problem := st.session_state.get("problem"):
-        st.error(problem)
-    if not game:
-        show_start()
-    else:
-        for note in game.notes:
-            st.info(note)
-        show = {
-            "question": show_question, "faces": show_faces, "videos": show_videos,
-            "retry": show_retry, "over": show_end,
-        }
-        show[game.step](game)
-        if game.step != "over":
-            st.divider()
-            button("Start again", leave_game)
-
-    st.caption(
-        "Videos and pictures come from YouTube, through YouTube API Services."
-        " [YouTube Terms of Service](https://www.youtube.com/t/terms)"
-    )
-    st.page_link("pages/privacy.py", label="Privacy")
+    host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", 8501))
+    address = f"http://localhost:{port}"
+    print(f"Video Finder is at {address}\nKeep this window open while you use it.", flush=True)
+    if "--open" in sys.argv:
+        threading.Timer(1, webbrowser.open, [address]).start()
+    serve(server, host=host, port=port, threads=8)
 
 
-main()
+if __name__ == "__main__":
+    main()

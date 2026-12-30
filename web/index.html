@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Finder</title>
+  <meta name="description" content="Half remember a YouTube video? Describe it, answer a few questions and find it.">
+  <link rel="icon" href="/web/icon.svg">
+  <script src="/web/theme.js"></script>
+  <link rel="stylesheet" href="/web/style.css">
+  <script src="/web/app.js" type="module"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/web/icon.svg" alt="" width="28" height="28">Video Finder</a>
+    <button id="theme" class="icon" type="button" aria-label="Switch between light and dark" title="Switch between light and dark">
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12h2.500M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M18.700 5.300l-1.800 1.800M7.100 16.900l-1.800 1.800"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.200A8.300 8.300 0 0 1 9.800 4a8.300 8.300 0 1 0 10.200 10.200z"/></svg>
+    </button>
+    <details id="menu">
+      <summary class="icon" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700"/><circle cx="8" cy="17" r="2.700"/></svg>
+      </summary>
+      <fieldset id="readers"><legend>Who reads your typed answers?</legend></fieldset>
+    </details>
+  </header>
+  <main id="panel" aria-live="polite"></main>
+  <footer>
+    Videos come from YouTube, through YouTube API Services.
+    <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>
+    <a href="/privacy">Privacy</a>
+  </footer>
+  <dialog id="player" aria-labelledby="player-title"></dialog>
+  <noscript>Video Finder needs JavaScript. Turn it on and reload the page.</noscript>
+</body>
+</html>

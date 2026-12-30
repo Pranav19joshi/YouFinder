@@ -1,63 +1,97 @@
-"""Clicks through the web page with fake sources."""
+"""Plays through the web server with fake sources."""
+
+import time
 
 import pytest
-import streamlit as st
-from streamlit.testing.v1 import AppTest
 
-from finder import setup, shortlist, youtube
+import app
+from finder import setup
 from finder.llm.base import LLMError
+from finder.reader import Reader
 from tests.test_game import BOOK, FakeSources, make_people
 
 
 @pytest.fixture
 def sources(monkeypatch):
     sources = FakeSources()
+    sources.reader = Reader(["groq", "claude"], None)
     monkeypatch.setattr(setup, "load", lambda shortlist: (sources, BOOK))
-    monkeypatch.setattr(shortlist, "load_model", lambda: None)
-    st.cache_resource.clear()
-    st.cache_data.clear()
+    monkeypatch.setattr(app, "shortlist", lambda: None)
+    monkeypatch.setenv("FINDER_PUBLIC", "")
+    app.games.clear()
     return sources
 
 
-def click(app, label):
-    next(b for b in app.button if b.label == label).click()
-    app.run()
-    assert not app.exception
-    return app
+class Page:
+    def __init__(self, knows=False, reader="groq"):
+        self.web = app.server.test_client()
+        sent = {"clue": "a man falls off a boat", "knows": knows, "reader": reader}
+        self.now = self.web.post("/api/games", json=sent).json
+        self.wait()
 
+    def wait(self):
+        for _ in range(500):
+            self.now = self.web.get(f"/api/games/{self.now['id']}").json
+            if not self.now["busy"]:
+                return self
+            time.sleep(0.01)
+        raise AssertionError("still busy")
 
-def start(knows="No"):
-    app = AppTest.from_file("../app.py", default_timeout=20).run()
-    app.text_area[0].input("a man falls off a boat")
-    app.radio[0].set_value(knows)
-    return click(app, "Find it")
+    def send(self, action, **more):
+        reply = self.web.post(
+            f"/api/games/{self.now['id']}", json={"turn": self.now["turn"], "action": action, **more}
+        )
+        assert reply.status_code == 200
+        return self.wait()
 
-
-def answer_all(app):
-    while any(b.label == "Not sure" for b in app.button):
-        click(app, "Not sure")
-    return app
+    def skip_all(self):
+        while self.now["step"] == "question":
+            self.send("answer", picks=["Not sure"])
+        return self
 
 
 def test_whole_game(sources):
-    app = start()
-    assert app.header[0].value == "What was going on?"
-    answer_all(app)
-    assert app.header[0].value == "Is it one of these?"
-    click(app, "None of these")
-    assert app.header[0].value == "Any exact words you remember?"
-    click(app, "Skip")
-    answer_all(app)
-    click(app, "Yes, this is it")
-    assert app.header[0].value == "Found it"
-    click(app, "Look for another video")
-    assert app.title[0].value == "Video Finder"
+    page = Page()
+    assert page.now["question"]["text"] == "What was going on?"
+    page.skip_all()
+    assert page.now["step"] == "videos" and len(page.now["shown"]) == 5
+    page.send("none")
+    assert page.now["question"]["id"] == "exact_words"
+    page.skip_all()
+    video = page.now["shown"][0]
+    page.send("accept", value=video["id"])
+    assert page.now["step"] == "over" and page.now["found"]["title"] == video["title"]
 
 
-def test_empty_clue():
-    app = AppTest.from_file("../app.py", default_timeout=20).run()
-    click(app, "Find it")
-    assert app.warning[0].value == "Describe the video first."
+def test_typed_answer_and_skipping_to_the_videos(sources):
+    sources.reading = {"Prank": 0.8}
+    page = Page().send("answer", picks=[], typed="he got tricked")
+    assert "Prank (80%)" in page.now["notes"][0]
+    assert page.now["can_show"] and 0 < page.now["progress"] < 1
+    page.send("show")
+    assert page.now["step"] == "videos" and len(page.now["shown"]) == 5 and page.now["asked"] == 1
+    page.send("none")
+    assert page.now["question"]["id"] == "exact_words" and not page.now["can_show"]  # it has to search first
+
+
+def test_second_click_is_ignored(sources):
+    page = Page()
+    click = {"turn": page.now["turn"], "action": "answer", "picks": ["Prank"]}
+    page.web.post(f"/api/games/{page.now['id']}", json=click)
+    page.wait()
+    page.web.post(f"/api/games/{page.now['id']}", json=click)
+    assert page.wait().now["asked"] == 1
+
+
+@pytest.mark.parametrize("sent", [
+    {"action": "answer", "picks": ["Lake"]}, {"action": "answer", "picks": []}, {"action": "none"},
+    {"action": "answer", "picks": [], "typed": "x" * 201}, {"action": "accept", "value": "nope"}, {},
+])
+def test_wrong_requests_change_nothing(sources, sent):
+    page = Page()
+    reply = page.web.post(f"/api/games/{page.now['id']}", json={"turn": 0, **sent})
+    assert reply.status_code == 400
+    assert page.wait().now["asked"] == 0 and page.now["step"] == "question"
 
 
 def test_error_is_plain_and_can_be_retried(sources):
@@ -65,42 +99,67 @@ def test_error_is_plain_and_can_be_retried(sources):
         raise LLMError("Claude's plan limit is used up for now.")
 
     working, sources.search = sources.search, broken
-    app = start()
-    assert app.error[0].value == "Claude's plan limit is used up for now."
+    page = Page()
+    assert page.now["step"] == "retry" and page.now["problem"] == "Claude's plan limit is used up for now."
     sources.search = working
-    click(app, "Try again")
-    assert app.header[0].value == "What was going on?" and not app.error
+    page.send("retry")
+    assert page.now["step"] == "question" and not page.now["problem"]
 
 
-def test_refresh_keeps_the_game(sources):
-    app = click(start(), "Prank")
-    fresh = AppTest.from_file("../app.py", default_timeout=20)
-    fresh.query_params["game"] = app.query_params["game"]
-    fresh.run()
-    assert fresh.header[0].value == "What language did you hear?"
+def test_setup_problem_is_shown(sources, monkeypatch):
+    def broken(shortlist):
+        raise LLMError("no key")
+
+    monkeypatch.setattr(setup, "load", broken)
+    page = Page()
+    assert page.now["step"] == "failed" and page.now["problem"] == "no key"
 
 
 def test_faces(sources):
     sources.saved_people = make_people(20)
-    app = start("Yes")
-    click(app, "Skip")
-    answer_all(app)
-    assert app.header[0].value == "Do you see them here?"
-    click(app, next(b.label for b in app.button if b.label.startswith("Person")))
-    assert app.header[0].value == "Any exact words you remember?"
+    page = Page(knows=True).skip_all()
+    assert page.now["step"] == "faces" and len(page.now["faces"]) == 6
+    page.send("face", value=0)
+    assert page.now["question"]["id"] == "exact_words"
 
 
-def test_faces_without_a_picture_show_an_initial(sources, monkeypatch):
-    sources.saved_people = make_people(20)
-    for person in sources.saved_people:
-        person.picture = "https://example.test/broken.jpg"
-    asked = []
-    monkeypatch.setattr(youtube, "load_picture", lambda url: asked.append(url))
-    app = answer_all(click(start("Yes"), "Skip"))
-    assert app.header[0].value == "Do you see them here?" and asked
+def test_changing_who_reads_answers(sources):
+    page = Page(reader="claude")
+    assert page.now["reader"] == "claude"
+    page.web.post(f"/api/games/{page.now['id']}/reader", json={"reader": "groq"})
+    assert page.wait().now["reader"] == "groq"
+
+    def moves(clue, question, typed):
+        sources.reader.name = "claude"
+        return {}
+
+    sources.read_answer = moves
+    page.send("answer", picks=[], typed="hmm")
+    assert "Groq isn't answering, so Claude reads your answers now." in page.now["notes"]
+
+
+def test_menu_of_readers(sources, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("ANSWER_PROVIDER", "")
+    told = app.server.test_client().get("/api/setup").json
+    assert [(r["id"], r["ready"]) for r in told["readers"]] == [("groq", False), ("claude", True)]
+    assert told["reader"] == "claude"
+    monkeypatch.setenv("FINDER_PUBLIC", "1")
+    told = app.server.test_client().get("/api/setup").json
+    assert not told["readers"]  # no Claude
 
 
 def test_public_version_refuses_claude(sources, monkeypatch):
     monkeypatch.setenv("FINDER_PUBLIC", "1")
     monkeypatch.setenv("LLM_PROVIDER", "claude")
-    assert "can't use Claude" in start().error[0].value
+    assert "can't use Claude" in Page().now["problem"]
+
+
+def test_pages_load_with_safety_rules():
+    web = app.server.test_client()
+    for path in ("/", "/privacy", "/web/app.js", "/web/style.css"):
+        reply = web.get(path)
+        assert reply.status_code == 200 and "default-src 'self'" in reply.headers["Content-Security-Policy"]
+    assert web.get("/web/../app.py").status_code == 404
+    assert web.get("/api/games/nope").status_code == 404
