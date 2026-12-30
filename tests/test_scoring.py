@@ -125,3 +125,14 @@ def test_next_step_counts_only_the_results_shown():
     assert next_step(scores, 3, 1.0, False) == "show"
     one = {**SETTINGS, "show_count": 1}
     assert next_step(scores, 3, 1.0, False, one) == "ask"
+
+
+def test_typed_answer_between_two_options():
+    labels = {"a": ("Nature", "high"), "b": ("Street", "high"), "c": ("Studio", "high")}
+    scores = {"a": 0.25, "b": 0.25, "c": 0.25, NOT_IN_LIST: 0.25}
+    sure = update(scores, labels, "Nature", 5)
+    assert update(scores, labels, {"Nature": 1.0}, 5) == pytest.approx(sure)
+    split = update(scores, labels, {"Nature": 0.6, "Street": 0.4}, 5)
+    assert split["a"] > split["b"] > split["c"] > 0
+    assert split["a"] < sure["a"]  # a mixed answer is weaker evidence
+    assert update(scores, labels, {}, 5) == pytest.approx(scores)  # "can't tell" changes nothing

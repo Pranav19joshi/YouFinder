@@ -6,7 +6,8 @@ Call game.start(), then look at game.step to see what to do next:
   "videos":   game.shown        -> accept() or reject()
   "retry":    a call failed    -> retry()
   "over":     game.found is the video's id, or None
-game.notes holds messages for the user about the last step.
+game.notes holds messages for the user about the last step. While a call runs, game.status says what is
+happening.
 """
 
 import math
@@ -16,6 +17,7 @@ from datetime import date
 
 from finder import scoring
 from finder.labels import Labels
+from finder.llm.base import LLMError
 from finder.people import PeopleRound, Person
 from finder.questions import Question, QuestionBook
 from finder.scoring import NOT_IN_LIST, NOT_SURE
@@ -32,6 +34,7 @@ MAX_EARLY = 2  # early searches in a game
 SPREAD = 0.1  # how much closeness to the clue matters at the start; smaller means more
 SAME_CLIP = 0.92  # videos closer than this are treated as copies of one clip
 SHORT = 180  # seconds
+LIKELY = 0.5  # a typed answer counts as an option it fits this well
 UNLIKELY = 0.02  # for a video uploaded after the user saw it
 DAYS_AGO = {"This month": 0, "This year": 30, "1-3 years ago": 365, "4 or more years ago": 4 * 365}
 TIMESTAMP = re.compile(r"\b\d{1,2}:\d{2}\b")
@@ -43,10 +46,18 @@ class Answer:
     picks: list[str]
     detail: str = ""  # what they typed
     trust: float = 1.0
+    chances: dict[str, float] | None = None  # how a typed answer was read, or None if it wasn't
+
+    @property
+    def scored(self) -> list[str] | dict[str, float]:
+        """What the scoring uses."""
+        return self.picks if self.chances is None else self.chances
 
     @property
     def text(self) -> str:
         """What Claude is told. Empty when they weren't sure."""
+        if self.chances is not None:  # their own words say more than the options
+            return self.detail
         picks = [p for p in self.picks if p not in (NOT_SURE, "Something else")]
         return ", ".join([*picks, *([self.detail] if self.detail else [])])
 
@@ -88,6 +99,7 @@ class Game:
     found: str | None = None
     person: Person | None = None
     notes: list[str] = field(default_factory=list)
+    status: str = ""
     round: int = 1
     asked: int = 0  # questions in the whole game
     scores: dict[str, float] = field(default_factory=lambda: {NOT_IN_LIST: 1.0})
@@ -135,17 +147,19 @@ class Game:
             raise
 
     def answer(self, picks: list[str], detail: str = "") -> None:
-        """picks: the chosen options. detail: typed text."""
+        """picks: the chosen options. detail: typed text, which is matched to the options if needed."""
         assert self.step == "question"
         self.notes = []
         question, after = self.question, self._after
         given = Answer(question, [p for p in picks if p in question.options], detail.strip())
+        if self._needs_reading(given):
+            self._read(given)
         self.answers[question.id] = given
         self.asked += 1
         self.question = self._after = None
 
         if question.scores == "person":
-            self._people.answer(question, given.picks)
+            self._people.answer(question, given.scored)
         elif question.scores in ("video", "facts"):
             self._asked_now += 1
             for update in self._updates(given, list(self.scores)):
@@ -153,6 +167,31 @@ class Game:
         elif question.id == "exact_words":
             self._boost_quotes(list(self.videos))
         self._do(after or self._continue)
+
+    @staticmethod
+    def _needs_reading(given: Answer) -> bool:
+        """Typed words on a scored question. A tapped option is already clear."""
+        if not given.detail or given.question.type == "typed" or given.question.scores == "words":
+            return False
+        return given.question.type == "pick any" or given.picks in ([], ["Something else"])
+
+    def _read(self, given: Answer) -> None:
+        """Match the typed words to the options, and tell the user how they were understood."""
+        self.status = "Reading your answer"
+        try:
+            chances = self.sources.read_answer(self.clue, given.question, given.detail)
+        except LLMError as e:
+            self.notes.append(f"I couldn't match that to the options, so I'll only use it for searching. ({e})")
+            chances = {}
+        else:
+            likely = sorted(chances.items(), key=lambda pair: -pair[1])[:3]
+            understood = ", ".join(f"{option} ({chance:.0%})" for option, chance in likely)
+            self.notes.append(
+                f"I took “{given.detail}” as: {understood}." if understood
+                else f"“{given.detail}” doesn't fit the options, so I'll use it for searching."
+            )
+        given.chances = chances | {p: 1.0 for p in given.picks if p != "Something else"}  # ticked boxes are certain
+        given.picks = [o for o, chance in given.chances.items() if chance >= LIKELY]
 
     def pick_face(self, person: Person) -> None:
         assert self.step == "faces"
@@ -174,6 +213,27 @@ class Game:
     def accept(self, video_id: str) -> None:
         assert self.step == "videos"
         self._finish(video_id)
+
+    @property
+    def can_show(self) -> bool:
+        """Whether the user can skip the other questions and see the videos now."""
+        return self.step == "question" and bool(self.videos) and self._after is None
+
+    def show_now(self) -> None:
+        assert self.can_show
+        self.notes = []
+        self.question = None
+        self._do(self._show)
+
+    @property
+    def progress(self) -> float:
+        """How near the five videos are, from 0 to 1."""
+        if self._people:
+            return min(1, self._people.asked / 4)
+        limits = scoring.SETTINGS
+        shown = sum(score for _, score in scoring.top(self.scores, limits["show_count"]))
+        sure = min(shown / limits["show_at"], self._asked_now / limits["min_questions"])
+        return min(1, max(sure, self._asked_now / limits["max_questions"]))
 
     def reject(self, close_to: str | None = None, wrong_kind: bool = False) -> None:
         """None of the five. close_to: one that was nearly right."""
@@ -257,7 +317,10 @@ class Game:
 
     def _finish(self, found: str | None) -> None:
         self.step, self.found = "over", found
-        answers = {qid: a.text or NOT_SURE for qid, a in self.answers.items()}
+        answers = {
+            qid: {"typed": a.detail, "read_as": a.chances} if a.chances is not None else a.text or NOT_SURE
+            for qid, a in self.answers.items()
+        }
         branch = "knows_someone" if self.knows_someone else "knows_nobody"
         self.sources.save_game(
             self.clue, branch, answers, self._all_shown, found, self.round, self.asked
@@ -275,6 +338,7 @@ class Game:
         return known
 
     def _search(self, count: int, keep: int, extra: list[Video] = ()) -> None:
+        self.status = "Searching YouTube"
         phrases, found = self.sources.search(self.clue, self._known(), count, self._phrases)
         if found.limit_reached:
             self.notes.append("Today's YouTube searches ran out, so I'm using the videos I have.")
@@ -286,6 +350,7 @@ class Game:
         """Shortlist, label and score videos that aren't in the game yet."""
         self.fetched |= {v.id for v in videos}
         new = [v for v in videos if v.id not in self.videos]
+        self.status = f"Picking the closest of {len(new)} videos"
         details = [a.detail for a in self.answers.values() if a.detail]
         close = self.sources.shortlist([self.clue, *phrases, *details], new, keep, places)
         # Videos whose comments quote the line always get in.
@@ -294,6 +359,7 @@ class Game:
         chosen = [v for v in new if v.id in close]
         if not chosen:
             return
+        self.status = f"Reading about {len(chosen)} videos"
         quotes = {v.id: self._comments.get(v.id, []) for v in chosen}
         comments = self.sources.comments(chosen)
         self._comments |= {i: [*quotes[i], *comments[i]] for i in quotes}
@@ -313,6 +379,7 @@ class Game:
     # Finding the person
 
     def _find_people(self) -> None:
+        self.status = "Thinking of people it could be"
         name = self.answers["name"].detail
         suggested, saved = self.sources.people(self.clue, name)
         self._people = PeopleRound(self.book, suggested, saved, name)
@@ -323,6 +390,7 @@ class Game:
         if isinstance(upcoming, Question) and self.asked < MAX_QUESTIONS:
             self._ask(upcoming, self._continue_people)
         elif isinstance(upcoming, list) and upcoming:
+            self.status = "Finding their pictures"
             self.sources.add_pictures(upcoming)
             self.step, self.faces = "faces", upcoming
         else:
@@ -335,6 +403,7 @@ class Game:
         self._do(self._search_first)
 
     def _search_person(self) -> None:
+        self.status = f"Looking through {self.person.name}'s videos"
         words = self.answers["exact_words"].detail if "exact_words" in self.answers else ""
         videos = []
         if self.sources.find_channel(self.person):
@@ -382,10 +451,11 @@ class Game:
         question = answer.question
         if question.scores == "facts":
             labels, options = self._tables(question, ids)[0]
-            return [(labels, pick, len(options), answer.trust) for pick in answer.picks]
+            given = answer.picks if answer.chances is None else [answer.chances] if answer.chances else []
+            return [(labels, option, len(options), answer.trust) for option in given]
         if question.scores != "video":
             return []
-        updates = scoring.box_updates(question, self._item_labels(ids), answer.picks)
+        updates = scoring.box_updates(question, self._item_labels(ids), answer.scored)
         return [(*update, answer.trust) for update in updates]
 
     def _all_updates(self, ids: list[str]) -> list[tuple]:

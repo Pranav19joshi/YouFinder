@@ -3,6 +3,7 @@
 scores: {item: chance it is the right one}. Always adds up to 1.
 labels: {item: (option, sureness)} for one question. A missing item is unknown.
 A label can also be {option: chance}, for facts the code works out itself.
+An answer is one option, or {option: chance} when it was typed and could mean several.
 """
 
 import math
@@ -44,6 +45,9 @@ def chance(label, option, n, trust=1.0):
     The label's weight goes to its own option. The rest is shared equally by
     all n options, so a wrong answer lowers an item but never removes it.
     """
+    if isinstance(option, dict):  # what's missing from 1 is "can't tell", which favours nobody
+        known = sum(share * chance(label, o, n, trust) for o, share in option.items())
+        return known + (1 - sum(option.values())) / n
     if isinstance(label, dict):
         return label[option]
     labelled_option, sureness = label
@@ -188,9 +192,16 @@ def best_box_question(scores, choices):
 
 
 def box_updates(question, item_labels, picks):
-    """The updates for an answer, as (labels, option, n). Empty boxes are ignored."""
-    picks = [pick for pick in picks if pick in question.options]
+    """The updates for an answer, as (labels, option, n). Empty boxes are ignored.
+
+    picks: the chosen options, or {option: chance} for a typed answer.
+    """
     tables = box_tables(question, item_labels)
+    if isinstance(picks, dict):
+        if question.type != "pick any":
+            return [(tables[0][0], picks, len(question.options))] if picks else []
+        return [(tables[question.options.index(o)][0], {"yes": share}, 2) for o, share in picks.items()]
+    picks = [pick for pick in picks if pick in question.options]
     if question.type != "pick any":
         return [(tables[0][0], pick, len(question.options)) for pick in picks[:1]]
     return [(tables[question.options.index(pick)][0], "yes", 2) for pick in picks]

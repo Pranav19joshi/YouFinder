@@ -134,7 +134,7 @@ class PeopleRound:
             return next(iter(self.left.values())) if first else self.left[best]
         return [self.people[key] for key, _ in scoring.top(self.scores, FACES)]
 
-    def answer(self, question: Question, picks: list[str]) -> None:
+    def answer(self, question: Question, picks: list[str] | dict[str, float]) -> None:
         self.left.pop(question.id)
         self.asked += 1
         for labels, option, n in scoring.box_updates(question, self._labels(), picks):

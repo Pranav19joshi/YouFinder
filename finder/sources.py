@@ -11,7 +11,8 @@ from finder import fetch
 from finder.labels import Labels, describe, label_items, version
 from finder.llm.base import LLMProvider
 from finder.people import Person, by_alias, label_people, load_start_people, same_person, suggest
-from finder.questions import QuestionBook
+from finder.questions import Question, QuestionBook
+from finder.reader import Reader
 from finder.shortlist import Shortlist
 from finder.store import Store
 from finder.youtube import Channel, Video, YouTube, youtube_day
@@ -23,12 +24,14 @@ class Sources:
     def __init__(
         self, book: QuestionBook, store: Store, youtube: YouTube,
         make_provider: Callable[[], LLMProvider], shortlist: Shortlist,
+        reader: Reader | None = None,
     ) -> None:
         self._book = book
         self._store = store
         self._youtube = youtube
         # A new one each time, because Gemini's can't be used by two asyncio.run() calls.
         self._make_provider = make_provider
+        self.reader = reader or Reader([""], lambda name: make_provider())
         self._shortlist = shortlist
         self._video_questions = [q for q in book.questions.values() if q.scores == "video"]
 
@@ -83,6 +86,10 @@ class Sources:
                 self._store.save_labels(video.id, some, now)
                 labels[video.id] = some
         return labels
+
+    def read_answer(self, clue: str, question: Question, typed: str) -> dict[str, float]:
+        """The options a typed answer means, as {option: chance}."""
+        return self.reader.read(clue, question, typed)
 
     def save_game(self, *args) -> None:
         self._store.save_game(*args)

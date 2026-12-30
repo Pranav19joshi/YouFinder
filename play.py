@@ -29,14 +29,21 @@ def ask(game: Game) -> None:
     print(f"  0. {NOT_SURE}")
 
     if question.type == "pick any":
-        typed = input("Numbers with spaces between them > ").split()
-        numbers = {int(t) for t in typed if t.isdecimal()}
+        typed = input("Numbers with spaces between them, or your own words > ").strip()
+        if typed and not typed.replace(" ", "").isdecimal():
+            game.answer([], typed)
+            return
+        numbers = {int(t) for t in typed.split()}
         game.answer([o for n, o in enumerate(question.options, start=1) if n in numbers])
         return
-    number = int(choose("> ", {str(n) for n in range(len(question.options) + 1)}))
-    pick = question.options[number - 1] if number else NOT_SURE
-    detail = input("What was it? (Enter to skip) > ") if pick == "Something else" else ""
-    game.answer([pick], detail)
+    typed = ""
+    while not typed or (typed.isdecimal() and int(typed) > len(question.options)):
+        typed = input("A number, or your own words > ").strip()
+    if not typed.isdecimal():
+        game.answer([], typed)
+        return
+    number = int(typed)
+    game.answer([question.options[number - 1] if number else NOT_SURE])
 
 
 def show_scores(game: Game) -> None:

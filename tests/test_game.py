@@ -7,6 +7,7 @@ import pytest
 from finder import game as game_module
 from finder.fetch import Found
 from finder.game import Game, quote_factor
+from finder.llm.base import LLMError
 from finder.people import PeopleRound, Person, by_alias, same_person
 from finder.questions import load_questions
 from finder.scoring import NOT_IN_LIST, NOT_SURE
@@ -24,6 +25,7 @@ class FakeSources:
         self.searches, self.saved, self.quotes = [], [], {}
         self.fail = self.limit = False
         self.truth = {}
+        self.read, self.reading, self.fail_reading = [], {}, False
         self.suggested, self.saved_people = [], []
 
     def search(self, clue, answers, count, used):
@@ -68,6 +70,12 @@ class FakeSources:
 
     def channel_videos(self, person, words):
         return [make_video("target"), make_video("other")], {"target": [f"{words} 1:23"]}
+
+    def read_answer(self, clue, question, typed):
+        self.read.append((question.id, typed))
+        if self.fail_reading:
+            raise LLMError("Groq error: busy")
+        return dict(self.reading)
 
     def save_game(self, *args):
         self.saved.append(args)
@@ -225,6 +233,60 @@ def test_facts_use_the_upload_date_and_length():
     assert game._facts(whole, new) == game._facts(whole, old)
     game.answers["seen_as"] = game_module.Answer(BOOK.questions["seen_as"], ["Short or Reel"])
     assert game._facts(whole, new)["The whole video"] > game._facts(whole, old)["The whole video"]
+
+
+# Typed answers
+
+
+def test_typed_answer_moves_the_scores_and_is_saved():
+    sources = FakeSources(target_at=0)
+    sources.reading = {"Prank": 0.7, "Sport": 0.2}
+    game = Game(sources, BOOK, "a clue")
+    game.start()
+    before = dict(game.scores)
+    kinds = dict(zip(before, ("Prank", "Sport", "Gaming")))
+    for video_id, kind in kinds.items():
+        game._labels[video_id]["going_on"] = [(kind, "high")]
+    game.answer([], "he got tricked")
+    change = {kind: game.scores[i] / before[i] for i, kind in kinds.items()}
+    assert change["Prank"] > change["Sport"] > change["Gaming"] > 0
+    assert "Prank (70%), Sport (20%)" in game.notes[0]
+    assert game.answers["going_on"].text == "he got tricked" and game.answers["going_on"].picks == ["Prank"]
+    game.answer(["English"], "with an accent")  # a tapped option needs no reading
+    assert sources.read == [("going_on", "he got tricked")]
+    sources.reading = {}
+    play(game, sources, honest=False)
+    assert sources.saved[0][2]["going_on"] == {"typed": "he got tricked", "read_as": {"Prank": 0.7, "Sport": 0.2}}
+
+
+@pytest.mark.parametrize("failing", [True, False])
+def test_unreadable_answer_changes_no_scores_but_is_kept(failing):
+    sources = FakeSources(target_at=0)
+    sources.fail_reading = failing
+    game = Game(sources, BOOK, "a clue")
+    game.start()
+    before = dict(game.scores)
+    game.answer(["Something else"], "hmm")
+    assert game.scores == pytest.approx(before) and game.step == "question" and game.asked == 1
+    assert game.notes and game._known()["What was going on?"] == "hmm"
+
+
+def test_typed_answers_for_boxes_dates_and_people():
+    sources = FakeSources(target_at=0)
+    game = shown_game(sources)
+    ids = list(game.scores)
+    looks = game_module.Answer(BOOK.questions["looks"], ["Glasses"], "long hair I think")
+    sources.reading = {"Long hair": 0.8}
+    game._read(looks)
+    assert looks.chances == {"Long hair": 0.8, "Glasses": 1.0}
+    assert [u[1:3] for u in game._updates(looks, ids)] == [({"yes": 0.8}, 2), ({"yes": 1.0}, 2)]
+    seen = game_module.Answer(BOOK.questions["when_seen"], [], "last year", chances={"1-3 years ago": 0.9})
+    assert game._updates(seen, ids)[0][1] == {"1-3 years ago": 0.9}
+
+    found = PeopleRound(BOOK, [], make_people(10))
+    option = BOOK.questions["p_makes"].options[0]
+    found.answer(BOOK.questions["p_makes"], {option: 0.9})
+    assert found.scores["person0"] > found.scores["person1"]
 
 
 # Knows someone
