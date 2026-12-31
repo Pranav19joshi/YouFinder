@@ -2,6 +2,12 @@
 
 const $ = (id) => document.getElementById(id);
 
+const EXAMPLES = [
+  "A dog chases deer through a park while its owner shouts its name",
+  "A little boy is still dizzy after the dentist and asks if this is real life",
+  "Friends build a raft out of rubbish and it sinks straight away",
+];
+
 let now = null; // the last state from the server
 let drawn = ""; // what the panel shows, so typing isn't wiped by a redraw
 let polling = 0;
@@ -55,9 +61,9 @@ async function follow(first) {
       ask = () => call(`/api/games/${now.id}`);
     } catch (e) {
       if (mine !== polling) return;
-      if (e.status === 404) return leave("That game has ended. Start a new one.");
+      if (e.status === 404) return leave("That search has ended. Start a new one.");
       if (e.status) ask = now?.id ? () => call(`/api/games/${now.id}`) : ask;
-      show("offline", "middle", problem("I can't reach the app. Check that its window is still open. I'll keep trying."));
+      show("offline", "solo", problem("I can't reach the app. Check that its window is still open. I'll keep trying."));
       wait = 2000;
     }
     await new Promise((done) => setTimeout(done, wait));
@@ -74,13 +80,22 @@ function leave(message = "") {
 
 // Drawing
 
-/** layout: "middle" for a short message, "wide" for videos, or nothing. */
+/** layout: "watch" for a player with things beside it, or "solo" for one thing in the middle. */
 function show(key, layout, ...children) {
   if (key === drawn) return;
   drawn = key;
   $("panel").className = layout;
   $("panel").replaceChildren(...children.filter(Boolean));
 }
+
+/** The red player that everything happens in. */
+const screen = (...children) => h("section", { class: "screen" }, ...children);
+
+/** The user's clue and answers so far, like the title and tags under a video. */
+const about = () => h("div", { class: "about" },
+  ...notes(),
+  h("h2", {}, `“${now.clue}”`),
+  now.known?.length && h("ul", { class: "known", "aria-label": "Your answers so far" }, ...now.known.map((text) => h("li", {}, text))));
 
 const problem = (text) => text && h("p", { class: "note problem", role: "alert" }, text);
 const notes = () => now.notes.map((note) => h("p", { class: "note" }, note));
@@ -92,18 +107,20 @@ function draw() {
   if (now.reader) pickReader(now.reader);
   if (now.busy) {
     if (Date.now() - sentAt < 700 && drawn && drawn !== "start") return; // quick answers shouldn't flicker
-    show(`busy ${now.status}`, "middle",
-      h("h1", {}, `${now.status}...`),
-      h("div", { class: "scrub looping" }, h("i")),
-      h("p", { class: "soft" }, now.status.startsWith("Reading about")
-        ? "This is the slow part. It can take a minute the first time." : `“${now.clue}”`));
+    show(`busy ${now.status}`, "watch",
+      screen(h("div", { class: "ask" },
+        h("h1", { role: "status" }, now.status),
+        h("p", {}, now.status.startsWith("Reading about") ? "This is the slow part. It can take a minute." : "Won't be long.")),
+      h("div", { class: "scrub looping" }, h("i"))),
+      h("div", { class: "options", "aria-hidden": "true" }, ...Array.from({ length: 8 }, () => h("span", { class: "option blank" }))),
+      about());
     return;
   }
   const key = `${now.id} ${now.turn} ${now.step}`;
   if (key === drawn) return;
   const views = {
-    question: ["", drawQuestion], faces: ["", drawFaces], videos: ["wide", drawVideos],
-    over: ["", drawEnd], retry: ["middle", drawRetry],
+    question: [now.question?.options.length ? "watch" : "solo", drawQuestion], faces: ["watch", drawFaces],
+    videos: ["watch results", drawVideos], over: [now.found ? "watch" : "solo", drawEnd], retry: ["solo", drawRetry],
   };
   const [layout, view] = views[now.step];
   show(key, layout, ...view());
@@ -113,21 +130,21 @@ function draw() {
 
 function drawStart(message = "", clue = "", knows = false) {
   drawn = "";
-  const about = h("textarea", {
+  const clueBox = h("textarea", {
     maxLength: 500, required: true, value: clue, "aria-label": "What happened, or what was said?",
     placeholder: "A man waves from a boat, then falls in",
     onkeydown: (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        about.form.requestSubmit();
+        clueBox.form.requestSubmit();
       }
     },
   });
   const known = h("input", { type: "checkbox", checked: knows });
   const start = (event) => {
     event.preventDefault();
-    const text = about.value.trim();
-    if (!text) return about.focus();
+    const text = clueBox.value.trim();
+    if (!text) return clueBox.focus();
     $("panel").classList.add("waiting");
     follow(async () => {
       const state = await call("/api/games", { clue: text, knows: known.checked, reader: chosenReader() });
@@ -135,33 +152,36 @@ function drawStart(message = "", clue = "", knows = false) {
       return state;
     });
   };
-  show("start", "middle",
-    h("h1", {}, "What was that video?"),
-    h("p", { class: "soft" }, "Describe the bit you remember. A few quick questions later, I'll show you five videos."),
-    problem(message),
-    h("form", { onsubmit: start },
-      h("div", { class: "compose" }, about, h("div", {},
+  const example = (text) => h("button", {
+    class: "option", type: "button", onclick: () => { clueBox.value = text; clueBox.focus(); },
+  }, text);
+  show("start", "solo start",
+    screen(h("form", { onsubmit: start },
+      h("h1", {}, "What was that video?"),
+      h("p", {}, "Describe the bit you remember. A few quick questions later, I'll show you five videos."),
+      clueBox,
+      h("div", { class: "ends" },
         h("label", { class: "switch" }, known, "I know someone in it"),
-        h("button", { class: "red" }, "Find it")))));
+        h("button", { class: "strong" }, "Find it")))),
+    problem(message),
+    !clue && h("div", { class: "options" }, ...EXAMPLES.map(example)));
 }
 
-/** The red bar reaches the end when it's ready to show videos. */
+/** The bar reaches the end when it's ready to show videos. */
 function progress() {
   const done = h("i");
   requestAnimationFrame(() => { done.style.width = `${Math.round(now.progress * 100)}%`; });
-  return h("div", {},
-    h("p", { class: "soft" }, `Question ${now.asked + 1}${now.round > 1 ? `, round ${now.round} of 5` : ""}`),
-    h("div", { class: "scrub", role: "progressbar", "aria-label": "How close I am", "aria-valuenow": Math.round(now.progress * 100) }, done));
+  return h("div", { class: "scrub", role: "progressbar", "aria-label": "How close I am", "aria-valuenow": Math.round(now.progress * 100) }, done);
 }
 
 function drawQuestion() {
   const { text, type, options } = now.question;
   const typed = h("input", {
     maxLength: 200, autocomplete: "off", "aria-label": "Your answer",
-    placeholder: type === "typed" ? "Type it here" : "Say it in your own words",
+    placeholder: { typed: "Type it here", "pick any": "In your words, or tick any" }[type] ?? "In your own words, or tap one",
   });
   const boxes = type === "pick any" ? options.map((o) => h("input", { type: "checkbox", value: o })) : [];
-  const hint = h("p", { class: "soft", hidden: true, role: "status" }, "Type something first, or choose below.");
+  const hint = h("p", { hidden: true, role: "status" }, options.length ? "Type something first, or choose one." : "Type something first, or skip.");
   const answer = (picks) => send("answer", { picks, typed: typed.value.trim() });
   const submit = (event) => {
     event.preventDefault();
@@ -174,26 +194,25 @@ function drawQuestion() {
     ? boxes.map((box) => h("label", { class: "option" }, box, box.value))
     : options.map((o) => h("button", { class: "option", type: "button", onclick: () => answer([o]) }, o));
 
-  return [
-    ...notes(),
-    progress(),
-    h("h1", {}, text),
-    h("form", { onsubmit: submit },
-      h("div", { class: "say" }, typed, h("button", { class: "red" }, "Send")),
+  const button = (text, action) => h("button", { class: "plain", type: "button", onclick: action }, text);
+  return [h("form", { onsubmit: submit },
+    screen(
+      h("p", {}, `Question ${now.asked + 1}${now.round > 1 ? `, round ${now.round} of 5` : ""}`),
+      h("div", { class: "ask" }, h("h1", {}, text)),
       hint,
-      choices.length ? h("p", { class: "soft" }, boxes.length ? "Or tick any that fit, then send" : "Or tap the closest one") : null,
-      choices.length ? h("div", { class: "options" }, ...choices) : null),
-    h("div", { class: "ends" }, startAgain(),
-      h("div", { class: "ends" },
-        now.can_show && h("button", { class: "plain", type: "button", onclick: () => send("show") }, "Show me the videos"),
-        h("button", { class: "plain", type: "button", onclick: () => send("answer", { picks: ["Not sure"] }) }, choices.length ? "Not sure" : "Skip"))),
-  ];
+      h("div", { class: "say" }, typed, h("button", { class: "strong" }, "Send")),
+      progress()),
+    choices.length ? h("div", { class: "options", role: "group", "aria-label": boxes.length ? "Tick any that fit, then send" : "Or choose the closest" }, ...choices) : null,
+    h("div", { class: "ends" },
+      startAgain(),
+      button(choices.length ? "Not sure" : "Skip", () => send("answer", { picks: ["Not sure"] })),
+      now.can_show && button("Show me the videos", () => send("show"))),
+    about())];
 }
 
 function drawFaces() {
   return [
-    ...notes(),
-    h("h1", {}, "Do you see them here?"),
+    screen(h("div", { class: "ask" }, h("h1", {}, "Do you see them here?"), h("p", {}, "Pick the person in your video."))),
     h("div", { class: "faces" }, ...now.faces.map((person, n) => {
       const initial = () => h("span", { class: "initial" }, person.name.slice(0, 1).toUpperCase());
       // YouTube refuses these pictures when it's told which site is asking.
@@ -204,55 +223,54 @@ function drawFaces() {
     })),
     h("div", { class: "ends" }, startAgain(),
       h("button", { class: "plain", type: "button", onclick: () => send("none") }, "None of them")),
+    about(),
   ];
 }
 
+/** The best guess is large, with the others beside it. */
 function drawVideos() {
-  const card = (video) => h("article", { class: "card" },
+  const card = (video, large) => h("article", { class: "card" },
     h("button", { class: "shot", type: "button", "aria-label": `Play ${video.title}`, onclick: () => play(video) },
-      h("img", { src: video.picture, alt: "" }), h("span", {}, video.length)),
-    h("h2", {}, video.title),
-    h("p", { class: "soft" }, `${video.channel}, ${video.year}`),
-    h("p", {}, video.reason),
-    h("div", { class: "do" },
-      h("button", { class: "red", type: "button", onclick: () => send("accept", { value: video.id }) }, "This is it"),
-      h("button", { class: "plain", type: "button", onclick: () => send("close", { value: video.id }) }, "Nearly")));
+      h("img", { src: large ? `https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/hqdefault.jpg` : video.picture, alt: "" }), h("span", {}, video.length)),
+    h("div", { class: "words" },
+      h("h2", { title: video.title }, video.title),
+      h("p", { class: "soft" }, `${video.channel}, ${video.year}`),
+      h("p", { class: "why", title: video.reason }, video.reason),
+      h("div", { class: "do" },
+        h("button", { class: "red", type: "button", onclick: () => send("accept", { value: video.id }) }, "This is it"),
+        h("button", { class: "plain", type: "button", onclick: () => send("close", { value: video.id }) }, "Nearly"))));
+  const [best, ...others] = now.shown;
   return [
-    ...notes(),
-    h("div", { class: "ends" }, h("h1", {}, "Is it one of these?"),
-      h("div", { class: "ends" }, startAgain(), h("button", { class: "plain", type: "button", onclick: () => send("none") }, "None of these"))),
-    h("div", { class: "results" }, ...now.shown.map(card), h("div", { class: "none" },
-      h("h2", {}, "Not here?"),
-      h("button", { class: "plain", type: "button", onclick: () => send("none") }, "None of these"),
-      h("button", { class: "plain", type: "button", onclick: () => send("wrong kind") }, "These are the wrong kind of video"))),
+    h("div", { class: "top" }, h("h1", {}, "Is it one of these?"),
+      h("div", { class: "ends" }, startAgain(),
+        h("button", { class: "plain", type: "button", onclick: () => send("wrong kind") }, "Wrong kind of video"),
+        h("button", { class: "plain", type: "button", onclick: () => send("none") }, "None of these")),
+      ...notes()),
+    best && card(best, true),
+    h("div", { class: "others" }, ...others.map((video) => card(video))),
   ];
 }
 
 function drawEnd() {
-  const again = h("button", { class: "red", type: "button", onclick: () => leave() }, "Look for another video");
+  const again = h("button", { class: "strong", type: "button", onclick: () => leave() }, "Look for another video");
   if (!now.found) {
-    return [
-      h("h1", {}, "I couldn't find it"),
-      h("p", {}, "Try again with a different detail: exact words, a place, or who was in it."),
-      again,
-    ];
+    return [screen(
+      h("div", { class: "ask" }, h("h1", {}, "I couldn't find it"),
+        h("p", {}, "Try again with a different detail: exact words, a place, or who was in it.")),
+      h("div", {}, again))];
   }
   return [
-    h("h1", {}, "Found it"),
     film(now.found),
-    h("div", {}, h("h2", {}, now.found.title),
-      h("p", { class: "soft" }, `${now.found.channel}, ${now.found.year}. It took ${count(now.asked, "question")}.`)),
-    h("div", {}, again),
+    screen(h("div", { class: "ask" }, h("h1", {}, "Found it"), h("p", {}, `It took ${count(now.asked, "question")}.`)), h("div", {}, again)),
+    h("div", { class: "about" }, h("h2", {}, now.found.title), h("p", { class: "soft" }, `${now.found.channel}, ${now.found.year}`)),
   ];
 }
 
 function drawRetry() {
   return [
-    h("h1", {}, "Something went wrong"),
-    problem(now.problem),
-    h("p", {}, "Your answers are safe."),
-    h("button", { class: "red", type: "button", onclick: () => send("retry") }, "Try again"),
-    startAgain(),
+    screen(h("div", { class: "ask" }, h("h1", {}, "Something went wrong"), h("p", {}, now.problem), h("p", {}, "Your answers are safe.")),
+      h("div", {}, h("button", { class: "strong", type: "button", onclick: () => send("retry") }, "Try again"))),
+    h("div", { class: "ends" }, startAgain()),
   ];
 }
 
