@@ -121,6 +121,7 @@ def state(game_id: str, play: Play) -> dict:
     told |= {
         "step": game.step, "status": game.status or "Getting ready", "notes": list(game.notes),
         "round": game.round, "asked": game.asked, "reader": game.sources.reader.name,
+        "known": [answer.text for answer in game.answers.values() if answer.text],
     }
     if busy:
         return told

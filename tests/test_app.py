@@ -67,6 +67,7 @@ def test_typed_answer_and_skipping_to_the_videos(sources):
     sources.reading = {"Prank": 0.8}
     page = Page().send("answer", picks=[], typed="he got tricked")
     assert "Prank (80%)" in page.now["notes"][0]
+    assert page.now["known"] == ["he got tricked"]
     assert page.now["can_show"] and 0 < page.now["progress"] < 1
     page.send("show")
     assert page.now["step"] == "videos" and len(page.now["shown"]) == 5 and page.now["asked"] == 1
